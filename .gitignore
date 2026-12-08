@@ -5,3 +5,12 @@
 .beads-credential-key
 .beads/proxieddb/
 *.gate.lock*
+
+# .NET build artifacts and IDE files
+bin/
+obj/
+.vs/
+*.user
+*.suo
+TestResults/
+*.log

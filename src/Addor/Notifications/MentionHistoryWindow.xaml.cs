@@ -1,0 +1,178 @@
+using System.Globalization;
+using Binding = System.Windows.Data.Binding;
+using Border = System.Windows.Controls.Border;
+using Button = System.Windows.Controls.Button;
+using DependencyObject = System.Windows.DependencyObject;
+using FrameworkElement = System.Windows.FrameworkElement;
+using IValueConverter = System.Windows.Data.IValueConverter;
+using Key = System.Windows.Input.Key;
+using KeyEventArgs = System.Windows.Input.KeyEventArgs;
+using LogicalTreeHelper = System.Windows.LogicalTreeHelper;
+using MouseButtonEventArgs = System.Windows.Input.MouseButtonEventArgs;
+using RoutedEventArgs = System.Windows.RoutedEventArgs;
+using TextBoxBase = System.Windows.Controls.Primitives.TextBoxBase;
+using Visual = System.Windows.Media.Visual;
+using Visual3D = System.Windows.Media.Media3D.Visual3D;
+using VisualTreeHelper = System.Windows.Media.VisualTreeHelper;
+using Window = System.Windows.Window;
+
+namespace Addor.Notifications;
+
+/// <summary>
+/// Lightweight borderless WPF popover displaying mention history anchored above the system tray.
+/// </summary>
+public partial class MentionHistoryWindow : Window
+{
+    private readonly MentionHistoryViewModel _viewModel;
+    private bool _isClosing;
+
+    public MentionHistoryWindow(MentionHistoryViewModel viewModel)
+    {
+        _viewModel = viewModel ?? throw new ArgumentNullException(nameof(viewModel));
+
+        InitializeComponent();
+
+        DataContext = _viewModel;
+        Deactivated += OnWindowDeactivated;
+        PreviewKeyDown += OnWindowPreviewKeyDown;
+        Closed += OnWindowClosed;
+    }
+
+    private void OnAllFilterClick(object sender, RoutedEventArgs e)
+    {
+        _viewModel.SetFilter(MentionHistoryFilter.All);
+    }
+
+    private void OnUnreadFilterClick(object sender, RoutedEventArgs e)
+    {
+        _viewModel.SetFilter(MentionHistoryFilter.Unread);
+    }
+
+    private void OnMarkAllReadClick(object sender, RoutedEventArgs e)
+    {
+        _viewModel.MarkAllRead();
+    }
+
+    private void OnOpenMentionClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: string mentionId })
+        {
+            _viewModel.OpenMention(mentionId);
+        }
+    }
+
+    private void OnToggleReadClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: string mentionId })
+        {
+            _viewModel.ToggleRead(mentionId);
+        }
+    }
+
+    private void OnTogglePeekClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: string mentionId })
+        {
+            _viewModel.TogglePeek(mentionId);
+        }
+    }
+
+    private void OnMentionCardClick(object sender, MouseButtonEventArgs e)
+    {
+        if (IsDescendantOfInteractiveElement(e.OriginalSource as DependencyObject))
+        {
+            return;
+        }
+
+        if (sender is FrameworkElement { DataContext: MentionNotificationViewModel mention })
+        {
+            _viewModel.OpenMention(mention.Id);
+            e.Handled = true;
+        }
+    }
+
+    private void OnWindowDeactivated(object? sender, EventArgs e)
+    {
+        CloseSafe();
+    }
+
+    private void OnWindowPreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape)
+        {
+            e.Handled = true;
+            CloseSafe();
+        }
+    }
+
+    private void OnWindowClosed(object? sender, EventArgs e)
+    {
+        _isClosing = true;
+        Deactivated -= OnWindowDeactivated;
+        PreviewKeyDown -= OnWindowPreviewKeyDown;
+        Closed -= OnWindowClosed;
+    }
+
+    private void CloseSafe()
+    {
+        if (_isClosing)
+        {
+            return;
+        }
+
+        _isClosing = true;
+        Close();
+    }
+
+    private static bool IsDescendantOfInteractiveElement(DependencyObject? source)
+    {
+        var current = source;
+        while (current is not null)
+        {
+            if (current is Button or TextBoxBase || current is Border { Name: "PeekPanelBorder" })
+            {
+                return true;
+            }
+
+            current = current is Visual or Visual3D
+                ? VisualTreeHelper.GetParent(current)
+                : LogicalTreeHelper.GetParent(current);
+        }
+
+        return false;
+    }
+}
+
+/// <summary>
+/// Converts UTC <see cref="DateTimeOffset"/> timestamps into concise local-time labels for mention cards.
+/// </summary>
+public sealed class UtcToLocalTimestampConverter : IValueConverter
+{
+    public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
+    {
+        if (value is not DateTimeOffset timestamp)
+        {
+            return string.Empty;
+        }
+
+        var effectiveCulture = culture ?? CultureInfo.CurrentCulture;
+        var local = timestamp.ToLocalTime();
+        var today = DateTimeOffset.Now.Date;
+        var timePart = local.ToString("t", effectiveCulture);
+
+        if (local.Date == today)
+        {
+            return $"Today {timePart}";
+        }
+
+        if (local.Date == today.AddDays(-1))
+        {
+            return $"Yesterday {timePart}";
+        }
+
+        return $"{local.ToString("MMM d", effectiveCulture)}, {timePart}";
+    }
+
+    public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) =>
+        Binding.DoNothing;
+}

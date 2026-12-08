@@ -1,0 +1,610 @@
+<Window x:Class="Addor.Notifications.MentionHistoryWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:local="clr-namespace:Addor.Notifications"
+        mc:Ignorable="d"
+        Title="Mentions"
+        Width="400"
+        Height="520"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        Topmost="True"
+        ShowInTaskbar="False"
+        ResizeMode="NoResize"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True"
+        TextOptions.TextFormattingMode="Display">
+    <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter" />
+        <local:UtcToLocalTimestampConverter x:Key="UtcToLocalTimestampConverter" />
+
+        <Style x:Key="FilterTabButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="{DynamicResource FilterTabBackgroundBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource FilterTabTextBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource FilterTabBorderBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="10,5" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="FontWeight" Value="Medium" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="6"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center"
+                                              VerticalAlignment="Center" />
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource FilterTabHoverBrush}" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="AllFilterButtonStyle"
+               TargetType="Button"
+               BasedOn="{StaticResource FilterTabButtonStyle}">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsAllFilterSelected}" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource AccentSubtleBackgroundBrush}" />
+                    <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                    <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
+                    <Setter Property="FontWeight" Value="SemiBold" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="UnreadFilterButtonStyle"
+               TargetType="Button"
+               BasedOn="{StaticResource FilterTabButtonStyle}">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsUnreadFilterSelected}" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource AccentSubtleBackgroundBrush}" />
+                    <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                    <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
+                    <Setter Property="FontWeight" Value="SemiBold" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="HeaderActionButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="8,4" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="5"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center"
+                                              VerticalAlignment="Center" />
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource AccentSubtleBackgroundBrush}" />
+                </Trigger>
+                <Trigger Property="IsEnabled" Value="False">
+                    <Setter Property="Foreground" Value="{DynamicResource DisabledTextBrush}" />
+                    <Setter Property="Cursor" Value="Arrow" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="PrimaryCardActionButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="{DynamicResource SurfaceElevatedBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource AccentSubtleBorderBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="9,3" />
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="5"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center"
+                                              VerticalAlignment="Center" />
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource AccentSubtleHoverBrush}" />
+                    <Setter Property="BorderBrush" Value="{DynamicResource AccentSubtleHoverBorderBrush}" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="CardActionButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="{DynamicResource SurfaceElevatedBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource ControlBorderBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="9,3" />
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="FontWeight" Value="Medium" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="5"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center"
+                                              VerticalAlignment="Center" />
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource SurfaceHoverBrush}" />
+                    <Setter Property="BorderBrush" Value="{DynamicResource ControlHoverBorderBrush}" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="ToggleReadButtonStyle"
+               TargetType="Button"
+               BasedOn="{StaticResource CardActionButtonStyle}">
+            <Setter Property="Content" Value="Mark Unread" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsUnread}" Value="True">
+                    <Setter Property="Content" Value="Mark Read" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="TogglePeekButtonStyle"
+               TargetType="Button"
+               BasedOn="{StaticResource CardActionButtonStyle}">
+            <Setter Property="Content" Value="Peek" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsPeekExpanded}" Value="True">
+                    <Setter Property="Content" Value="Hide" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="MentionCardBorderStyle" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource CardBackgroundBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="Margin" Value="0,0,0,8" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsUnread}" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource CardUnreadBackgroundBrush}" />
+                    <Setter Property="BorderBrush" Value="{DynamicResource CardUnreadBorderBrush}" />
+                </DataTrigger>
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding IsUnread}" Value="False" />
+                        <Condition Binding="{Binding RelativeSource={RelativeSource Self}, Path=IsMouseOver}" Value="True" />
+                    </MultiDataTrigger.Conditions>
+                    <Setter Property="BorderBrush" Value="{DynamicResource CardHoverBorderBrush}" />
+                    <Setter Property="Background" Value="{DynamicResource CardHoverBackgroundBrush}" />
+                </MultiDataTrigger>
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding IsUnread}" Value="True" />
+                        <Condition Binding="{Binding RelativeSource={RelativeSource Self}, Path=IsMouseOver}" Value="True" />
+                    </MultiDataTrigger.Conditions>
+                    <Setter Property="BorderBrush" Value="{DynamicResource CardUnreadHoverBorderBrush}" />
+                    <Setter Property="Background" Value="{DynamicResource CardUnreadHoverBackgroundBrush}" />
+                </MultiDataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="UnreadAccentBarStyle" TargetType="Border">
+            <Setter Property="Width" Value="4" />
+            <Setter Property="CornerRadius" Value="7,0,0,7" />
+            <Setter Property="Background" Value="Transparent" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsUnread}" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="UnreadDotStyle" TargetType="Ellipse">
+            <Setter Property="Width" Value="8" />
+            <Setter Property="Height" Value="8" />
+            <Setter Property="Fill" Value="{DynamicResource AccentBrush}" />
+            <Setter Property="Margin" Value="0,0,6,0" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Visibility" Value="Collapsed" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsUnread}" Value="True">
+                    <Setter Property="Visibility" Value="Visible" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="MentionTitleStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="FontWeight" Value="Normal" />
+            <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+            <Setter Property="MaxHeight" Value="38" />
+            <Setter Property="LineHeight" Value="18" />
+            <Setter Property="Margin" Value="0,5,0,2" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsUnread}" Value="True">
+                    <Setter Property="FontWeight" Value="Bold" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="SourceBadgeBorderStyle" TargetType="Border">
+            <Setter Property="CornerRadius" Value="4" />
+            <Setter Property="Padding" Value="6,1" />
+            <Setter Property="Margin" Value="0,0,6,0" />
+            <Setter Property="Background" Value="{DynamicResource SourceBadgeDefaultBackgroundBrush}" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding SourceKind}" Value="WorkItem">
+                    <Setter Property="Background" Value="{DynamicResource SourceBadgeWorkItemBackgroundBrush}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding SourceKind}" Value="PullRequest">
+                    <Setter Property="Background" Value="{DynamicResource SourceBadgePullRequestBackgroundBrush}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding SourceKind}" Value="PullRequestReviewer">
+                    <Setter Property="Background" Value="{DynamicResource SourceBadgeReviewerBackgroundBrush}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding SourceKind}" Value="OwnedPullRequestComment">
+                    <Setter Property="Background" Value="{DynamicResource SourceBadgePullRequestBackgroundBrush}" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="SourceBadgeTextStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="10.5" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{DynamicResource SourceBadgeDefaultTextBrush}" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding SourceKind}" Value="WorkItem">
+                    <Setter Property="Foreground" Value="{DynamicResource SourceBadgeWorkItemTextBrush}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding SourceKind}" Value="PullRequest">
+                    <Setter Property="Foreground" Value="{DynamicResource SourceBadgePullRequestTextBrush}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding SourceKind}" Value="PullRequestReviewer">
+                    <Setter Property="Foreground" Value="{DynamicResource SourceBadgeReviewerTextBrush}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding SourceKind}" Value="OwnedPullRequestComment">
+                    <Setter Property="Foreground" Value="{DynamicResource SourceBadgePullRequestTextBrush}" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+    </Window.Resources>
+
+    <Border Margin="6"
+            CornerRadius="10"
+            BorderBrush="{DynamicResource WindowBorderBrush}"
+            BorderThickness="1"
+            Background="{DynamicResource WindowBackgroundBrush}">
+        <Border.Effect>
+            <DropShadowEffect Color="{DynamicResource ShadowColor}"
+                              BlurRadius="14"
+                              ShadowDepth="2"
+                              Direction="270"
+                              Opacity="0.18" />
+        </Border.Effect>
+
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+
+            <!-- Header -->
+            <Border Grid.Row="0"
+                    Background="{DynamicResource SurfaceBackgroundBrush}"
+                    BorderBrush="{DynamicResource HeaderBorderBrush}"
+                    BorderThickness="0,0,0,1"
+                    CornerRadius="9,9,0,0"
+                    Padding="14,12,14,10">
+                <StackPanel>
+                    <Grid Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel Grid.Column="0"
+                                    Orientation="Horizontal"
+                                    VerticalAlignment="Center">
+                            <TextBlock Text="Mentions"
+                                       FontSize="15.5"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource PrimaryTextBrush}"
+                                       VerticalAlignment="Center" />
+                            <Border Background="{DynamicResource AccentBrush}"
+                                    CornerRadius="10"
+                                    Padding="7,1"
+                                    Margin="8,0,0,0"
+                                    VerticalAlignment="Center"
+                                    Visibility="{Binding HasUnread, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <TextBlock Text="{Binding UnreadCount}"
+                                           FontSize="11"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource InverseTextBrush}" />
+                            </Border>
+                        </StackPanel>
+
+                        <Button x:Name="MarkAllReadButton"
+                                Grid.Column="1"
+                                Content="Mark All Read"
+                                Style="{StaticResource HeaderActionButtonStyle}"
+                                IsEnabled="{Binding HasUnread}"
+                                Click="OnMarkAllReadClick" />
+                    </Grid>
+
+                    <!-- Filter Tabs -->
+                    <StackPanel Orientation="Horizontal">
+                        <Button x:Name="AllFilterButton"
+                                Style="{StaticResource AllFilterButtonStyle}"
+                                Margin="0,0,8,0"
+                                Click="OnAllFilterClick">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="All" />
+                                <TextBlock Text="{Binding TotalCount, StringFormat=' ({0})'}" />
+                            </StackPanel>
+                        </Button>
+
+                        <Button x:Name="UnreadFilterButton"
+                                Style="{StaticResource UnreadFilterButtonStyle}"
+                                Click="OnUnreadFilterClick">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="Unread" />
+                                <TextBlock Text="{Binding UnreadCount, StringFormat=' ({0})'}" />
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- Scrollable Mentions List -->
+            <ScrollViewer Grid.Row="1"
+                          VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled"
+                          Padding="10,10,10,6">
+                <ScrollViewer.Style>
+                    <Style TargetType="ScrollViewer">
+                        <Setter Property="Visibility" Value="Visible" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsEmpty}" Value="True">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </ScrollViewer.Style>
+
+                <ItemsControl ItemsSource="{Binding FilteredMentions}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate DataType="{x:Type local:MentionNotificationViewModel}">
+                            <Border Style="{StaticResource MentionCardBorderStyle}"
+                                    MouseLeftButtonUp="OnMentionCardClick">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <Border Grid.Column="0"
+                                            Style="{StaticResource UnreadAccentBarStyle}" />
+
+                                    <StackPanel Grid.Column="1"
+                                                Margin="10,9,11,9">
+                                        <!-- Metadata Row -->
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+
+                                            <StackPanel Grid.Column="0"
+                                                        Orientation="Horizontal"
+                                                        VerticalAlignment="Center">
+                                                <Ellipse Style="{StaticResource UnreadDotStyle}" />
+
+                                                <Border Style="{StaticResource SourceBadgeBorderStyle}">
+                                                    <TextBlock Text="{Binding SourceBadgeText}"
+                                                               Style="{StaticResource SourceBadgeTextStyle}" />
+                                                </Border>
+
+                                                <TextBlock Text="{Binding ItemReference}"
+                                                           FontSize="11.5"
+                                                           FontWeight="SemiBold"
+                                                           Foreground="{DynamicResource SecondaryTextBrush}"
+                                                           VerticalAlignment="Center" />
+
+                                                <TextBlock FontSize="11"
+                                                           Foreground="{DynamicResource SubtleTextBrush}"
+                                                           VerticalAlignment="Center"
+                                                           TextTrimming="CharacterEllipsis"
+                                                           MaxWidth="115"
+                                                           Text="{Binding Project, StringFormat=' · {0}'}">
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock">
+                                                            <Setter Property="Visibility" Value="Visible" />
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding Project}" Value="">
+                                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                                </DataTrigger>
+                                                                <DataTrigger Binding="{Binding Project}" Value="{x:Null}">
+                                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
+                                            </StackPanel>
+
+                                            <TextBlock Grid.Column="1"
+                                                       Text="{Binding MentionedAtUtc, Converter={StaticResource UtcToLocalTimestampConverter}}"
+                                                       FontSize="11"
+                                                       Foreground="{DynamicResource SubtleTextBrush}"
+                                                       VerticalAlignment="Center"
+                                                       Margin="6,0,0,0" />
+                                        </Grid>
+
+                                        <!-- Title -->
+                                        <TextBlock Text="{Binding Title}"
+                                                   Style="{StaticResource MentionTitleStyle}" />
+
+                                        <!-- Author -->
+                                        <TextBlock Text="{Binding AuthorDisplayName, StringFormat='From {0}'}"
+                                                   FontSize="11.5"
+                                                   FontWeight="Medium"
+                                                   Foreground="{DynamicResource BodyTextBrush}"
+                                                   Margin="0,0,0,2" />
+
+                                        <!-- 2-line Snippet Preview -->
+                                        <TextBlock Text="{Binding Snippet}"
+                                                   FontSize="12"
+                                                   Foreground="{DynamicResource SecondaryTextBrush}"
+                                                   TextWrapping="Wrap"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   LineHeight="17"
+                                                   MaxHeight="34">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Visibility" Value="Visible" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding Snippet}" Value="">
+                                                            <Setter Property="Visibility" Value="Collapsed" />
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding Snippet}" Value="{x:Null}">
+                                                            <Setter Property="Visibility" Value="Collapsed" />
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding IsPeekExpanded}" Value="True">
+                                                            <Setter Property="Visibility" Value="Collapsed" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+
+                                        <!-- Inline Full-Message Peek Panel -->
+                                        <Border x:Name="PeekPanelBorder"
+                                                Visibility="{Binding IsPeekExpanded, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                                MaxHeight="180"
+                                                Background="{DynamicResource SurfaceSubtleBrush}"
+                                                BorderBrush="{DynamicResource CardBorderBrush}"
+                                                BorderThickness="1"
+                                                CornerRadius="6"
+                                                Padding="8,6"
+                                                Margin="0,4,0,0"
+                                                Cursor="Arrow">
+                                            <TextBox IsReadOnly="True"
+                                                     Text="{Binding FullMessage, Mode=OneWay}"
+                                                     TextWrapping="Wrap"
+                                                     AcceptsReturn="True"
+                                                     VerticalScrollBarVisibility="Auto"
+                                                     HorizontalScrollBarVisibility="Disabled"
+                                                     BorderThickness="0"
+                                                     Background="Transparent"
+                                                     Padding="0"
+                                                     FontSize="12"
+                                                     Foreground="{DynamicResource PrimaryTextBrush}"
+                                                     CaretBrush="{DynamicResource PrimaryTextBrush}"
+                                                     SelectionBrush="{DynamicResource AccentBrush}"
+                                                     MaxHeight="164"
+                                                     Cursor="IBeam" />
+                                        </Border>
+
+                                        <!-- Card Actions -->
+                                        <StackPanel Orientation="Horizontal"
+                                                    Margin="0,8,0,0">
+                                            <Button Content="Open in Browser"
+                                                    Style="{StaticResource PrimaryCardActionButtonStyle}"
+                                                    Tag="{Binding Id}"
+                                                    Click="OnOpenMentionClick" />
+
+                                            <Button Style="{StaticResource ToggleReadButtonStyle}"
+                                                    Margin="6,0,0,0"
+                                                    Tag="{Binding Id}"
+                                                    Click="OnToggleReadClick" />
+
+                                            <Button Style="{StaticResource TogglePeekButtonStyle}"
+                                                    Margin="6,0,0,0"
+                                                    Visibility="{Binding HasPeekableMessage, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                                    Tag="{Binding Id}"
+                                                    Click="OnTogglePeekClick" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+
+            <!-- Empty State -->
+            <StackPanel Grid.Row="1"
+                        VerticalAlignment="Center"
+                        HorizontalAlignment="Center"
+                        Margin="28"
+                        Visibility="{Binding IsEmpty, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <Border Width="42"
+                        Height="42"
+                        CornerRadius="21"
+                        Background="{DynamicResource EmptyStateIconBackgroundBrush}"
+                        HorizontalAlignment="Center"
+                        Margin="0,0,0,12">
+                    <TextBlock Text="@"
+                               FontSize="18"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource SubtleTextBrush}"
+                               HorizontalAlignment="Center"
+                               VerticalAlignment="Center" />
+                </Border>
+                <TextBlock Text="{Binding EmptyStateTitle}"
+                           FontSize="14.5"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource PrimaryTextBrush}"
+                           HorizontalAlignment="Center"
+                           TextAlignment="Center" />
+                <TextBlock Text="{Binding EmptyStateMessage}"
+                           FontSize="12.5"
+                           Foreground="{DynamicResource SubtleTextBrush}"
+                           HorizontalAlignment="Center"
+                           TextAlignment="Center"
+                           TextWrapping="Wrap"
+                           Margin="0,6,0,0" />
+            </StackPanel>
+        </Grid>
+    </Border>
+</Window>

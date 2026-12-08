@@ -1,0 +1,153 @@
+using System.IO;
+using Addor.Themes;
+using OpenFileDialog = Microsoft.Win32.OpenFileDialog;
+using RoutedEventArgs = System.Windows.RoutedEventArgs;
+using Window = System.Windows.Window;
+
+namespace Addor.Settings;
+
+/// <summary>
+/// DPI-aware WPF settings dialog wired to <see cref="SettingsViewModel"/>.
+/// </summary>
+public partial class SettingsWindow : Window
+{
+    private readonly SettingsViewModel _viewModel;
+    private readonly IThemeService? _themeService;
+    private bool _isClosed;
+
+    public SettingsWindow(SettingsViewModel viewModel, IThemeService? themeService = null)
+    {
+        _viewModel = viewModel ?? throw new ArgumentNullException(nameof(viewModel));
+        _themeService = themeService;
+
+        InitializeComponent();
+
+        DataContext = _viewModel;
+        _viewModel.SaveSucceeded += OnSaveSucceeded;
+        _viewModel.CancelRequested += OnCancelRequested;
+        SourceInitialized += OnSourceInitialized;
+        if (_themeService is not null)
+        {
+            _themeService.ThemeChanged += OnThemeChanged;
+        }
+
+        Closed += OnWindowClosed;
+    }
+
+    private void OnSaveClick(object sender, RoutedEventArgs e)
+    {
+        _viewModel.TrySave();
+    }
+
+    private void OnCancelClick(object sender, RoutedEventArgs e)
+    {
+        _viewModel.Cancel();
+    }
+
+    private void OnBrowseSoundClick(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog
+        {
+            Title = "Select Notification Sound",
+            Filter = "WAV Audio Files (*.wav)|*.wav|All Files (*.*)|*.*",
+            CheckFileExists = true
+        };
+
+        if (!string.IsNullOrWhiteSpace(_viewModel.CustomSoundPath))
+        {
+            try
+            {
+                var directory = Path.GetDirectoryName(_viewModel.CustomSoundPath);
+                if (!string.IsNullOrEmpty(directory) && Directory.Exists(directory))
+                {
+                    dialog.InitialDirectory = directory;
+                }
+
+                var fileName = Path.GetFileName(_viewModel.CustomSoundPath);
+                if (!string.IsNullOrEmpty(fileName))
+                {
+                    dialog.FileName = fileName;
+                }
+            }
+            catch (ArgumentException)
+            {
+                // Ignore invalid path characters when seeding the file dialog.
+            }
+        }
+
+        if (dialog.ShowDialog(this) == true)
+        {
+            _viewModel.CustomSoundPath = dialog.FileName;
+        }
+    }
+
+    private void OnClearSoundClick(object sender, RoutedEventArgs e)
+    {
+        _viewModel.CustomSoundPath = string.Empty;
+    }
+
+    private async void OnLoadTenantsClick(object sender, RoutedEventArgs e)
+    {
+        await _viewModel.LoadTenantsAsync();
+    }
+
+    private void OnClearTenantClick(object sender, RoutedEventArgs e)
+    {
+        _viewModel.SelectedTenantOption = null;
+        _viewModel.AzureTenant = string.Empty;
+    }
+
+    private void OnSaveSucceeded(object? sender, EventArgs e)
+    {
+        Close();
+    }
+
+    private void OnCancelRequested(object? sender, EventArgs e)
+    {
+        Close();
+    }
+
+    private void OnSourceInitialized(object? sender, EventArgs e)
+    {
+        if (_themeService is not null)
+        {
+            WindowTitleBarThemeHelper.TryApplyTitleBarTheme(this, _themeService.CurrentTheme);
+        }
+    }
+
+    private void OnThemeChanged(object? sender, ThemeChangedEventArgs e)
+    {
+        if (_isClosed || Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished)
+        {
+            return;
+        }
+
+        if (Dispatcher.CheckAccess())
+        {
+            WindowTitleBarThemeHelper.TryApplyTitleBarTheme(this, e.CurrentTheme);
+            return;
+        }
+
+        _ = Dispatcher.BeginInvoke(() =>
+        {
+            if (!_isClosed && !Dispatcher.HasShutdownStarted && !Dispatcher.HasShutdownFinished)
+            {
+                WindowTitleBarThemeHelper.TryApplyTitleBarTheme(this, e.CurrentTheme);
+            }
+        });
+    }
+
+    private void OnWindowClosed(object? sender, EventArgs e)
+    {
+        _isClosed = true;
+        _viewModel.SaveSucceeded -= OnSaveSucceeded;
+        _viewModel.CancelRequested -= OnCancelRequested;
+        SourceInitialized -= OnSourceInitialized;
+        if (_themeService is not null)
+        {
+            _themeService.ThemeChanged -= OnThemeChanged;
+        }
+
+        Closed -= OnWindowClosed;
+    }
+}

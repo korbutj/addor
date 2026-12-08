@@ -1,0 +1,754 @@
+using Addor.Tray;
+using Microsoft.Extensions.Logging;
+using SystemParameters = System.Windows.SystemParameters;
+
+namespace Addor.Notifications;
+
+/// <summary>
+/// Abstraction over a corner alert banner window for testability and layout coordination.
+/// </summary>
+public interface IAlertBannerWindowHandle
+{
+    double Width { get; }
+
+    double Height { get; }
+
+    event EventHandler? Closed;
+
+    event EventHandler? SizeChanged;
+
+    void Show();
+
+    void Close();
+
+    void SetPosition(double left, double top);
+}
+
+/// <summary>
+/// Manages visible stacked corner alert banners, queued overflow, and state synchronization.
+/// </summary>
+public interface IAlertBannerManager : IDisposable
+{
+    int VisibleCount { get; }
+
+    int QueuedCount { get; }
+
+    void ShowMentions(IEnumerable<MentionNotificationViewModel> mentions);
+
+    void DismissBanner(string mentionId);
+
+    void DismissAll();
+}
+
+/// <summary>
+/// Coordinates up to <see cref="AlertBannerLayoutCalculator.MaxVisibleBanners"/> stacked corner banners
+/// anchored to the bottom-right of the desktop work area, with FIFO queueing and overflow reporting.
+/// </summary>
+public sealed class AlertBannerManager : IAlertBannerManager
+{
+    private static readonly TimeSpan TimestampRefreshInterval = TimeSpan.FromSeconds(30);
+
+    private readonly INotificationService _notificationService;
+    private readonly TimeProvider _timeProvider;
+    private readonly IUiThreadDispatcher _uiDispatcher;
+    private readonly Func<AlertBannerViewModel, IAlertBannerWindowHandle> _windowFactory;
+    private readonly Func<BannerRect> _workAreaProvider;
+    private readonly ILogger<AlertBannerManager>? _logger;
+    private readonly TimeSpan? _autoDismissDuration;
+
+    private readonly List<VisibleBannerEntry> _visibleBanners = [];
+    private readonly List<MentionNotificationViewModel> _queuedMentions = [];
+    private ITimer? _timestampRefreshTimer;
+    private int _disposed;
+
+    public AlertBannerManager(
+        INotificationService notificationService,
+        TimeProvider? timeProvider = null,
+        IUiThreadDispatcher? uiDispatcher = null,
+        Func<AlertBannerViewModel, IAlertBannerWindowHandle>? windowFactory = null,
+        Func<BannerRect>? workAreaProvider = null,
+        ILogger<AlertBannerManager>? logger = null,
+        TimeSpan? autoDismissDuration = null)
+    {
+        if (autoDismissDuration.HasValue && autoDismissDuration.Value <= TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(autoDismissDuration),
+                autoDismissDuration,
+                "Auto-dismiss duration must be greater than zero.");
+        }
+
+        _notificationService = notificationService ?? throw new ArgumentNullException(nameof(notificationService));
+        _timeProvider = timeProvider ?? TimeProvider.System;
+        _uiDispatcher = uiDispatcher ?? new WpfUiThreadDispatcher();
+        _windowFactory = windowFactory ?? (vm => new WpfAlertBannerWindowHandle(new AlertBannerWindow(vm)));
+        _workAreaProvider = workAreaProvider ?? GetSystemWorkArea;
+        _logger = logger;
+        _autoDismissDuration = autoDismissDuration;
+
+        _notificationService.MentionStateChanged += OnMentionStateChanged;
+    }
+
+    public int VisibleCount => Volatile.Read(ref _disposed) == 1 ? 0 : _visibleBanners.Count;
+
+    public int QueuedCount => Volatile.Read(ref _disposed) == 1 ? 0 : _queuedMentions.Count;
+
+    public void ShowMentions(IEnumerable<MentionNotificationViewModel> mentions)
+    {
+        ArgumentNullException.ThrowIfNull(mentions);
+
+        if (IsDisposed)
+        {
+            return;
+        }
+
+        var snapshot = mentions.Where(m => m is not null).ToList();
+        if (snapshot.Count == 0)
+        {
+            return;
+        }
+
+        _uiDispatcher.Invoke(() =>
+        {
+            if (IsDisposed)
+            {
+                return;
+            }
+
+            var newlyShown = new List<VisibleBannerEntry>();
+
+            foreach (var mention in snapshot)
+            {
+                if (IsDisposed || string.IsNullOrWhiteSpace(mention.Id))
+                {
+                    continue;
+                }
+
+                if (IsAlreadyTrackedLocked(mention.Id))
+                {
+                    continue;
+                }
+
+                if (_visibleBanners.Count < AlertBannerLayoutCalculator.MaxVisibleBanners)
+                {
+                    var entry = CreateAndStageVisibleBanner(mention);
+                    newlyShown.Add(entry);
+                }
+                else
+                {
+                    _queuedMentions.Add(mention);
+                }
+            }
+
+            if (newlyShown.Count == 0 && _visibleBanners.Count == 0)
+            {
+                return;
+            }
+
+            UpdateOverflowIndicators();
+            RepositionVisibleBanners();
+            ShowAndArmVisibleEntries(newlyShown);
+
+            if (newlyShown.Count > 0)
+            {
+                RepositionVisibleBanners();
+                EnsureTimestampTimerRunning();
+            }
+        });
+    }
+
+    public void DismissBanner(string mentionId)
+    {
+        if (string.IsNullOrWhiteSpace(mentionId) || IsDisposed)
+        {
+            return;
+        }
+
+        var normalizedId = mentionId.Trim();
+        _uiDispatcher.Invoke(() =>
+        {
+            if (IsDisposed)
+            {
+                return;
+            }
+
+            RemoveMentionFromUi(normalizedId);
+        });
+    }
+
+    public void DismissAll()
+    {
+        if (IsDisposed)
+        {
+            return;
+        }
+
+        _uiDispatcher.Invoke(() =>
+        {
+            if (IsDisposed)
+            {
+                return;
+            }
+
+            CloseAllBannersInternal();
+        });
+    }
+
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) == 1)
+        {
+            return;
+        }
+
+        _notificationService.MentionStateChanged -= OnMentionStateChanged;
+
+        try
+        {
+            _uiDispatcher.Invoke(CloseAllBannersInternal);
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogDebug(ex, "Ignored error while closing alert banners during dispose.");
+        }
+    }
+
+    private bool IsDisposed => Volatile.Read(ref _disposed) == 1;
+
+    private void OnMentionStateChanged(object? sender, MentionStateChangedEventArgs e)
+    {
+        if (IsDisposed || e.Mention is null || string.IsNullOrWhiteSpace(e.Mention.Id))
+        {
+            return;
+        }
+
+        var shouldClose =
+            string.Equals(e.Reason, "Opened", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(e.Reason, "MarkedRead", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(e.Reason, "Dismissed", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(e.Reason, "Snoozed", StringComparison.OrdinalIgnoreCase) ||
+            (!string.Equals(e.Reason, "SnoozeExpired", StringComparison.OrdinalIgnoreCase) &&
+             !string.Equals(e.Reason, "MarkedUnread", StringComparison.OrdinalIgnoreCase) &&
+             (e.Mention.IsRead || e.Mention.IsDismissed || e.Mention.IsSnoozed));
+
+        if (!shouldClose)
+        {
+            return;
+        }
+
+        var mentionId = e.Mention.Id;
+        _uiDispatcher.Invoke(() =>
+        {
+            if (IsDisposed)
+            {
+                return;
+            }
+
+            RemoveMentionFromUi(mentionId);
+        });
+    }
+
+    private void HandleOpenAction(string mentionId)
+    {
+        if (IsDisposed)
+        {
+            return;
+        }
+
+        if (_notificationService.OpenMention(mentionId))
+        {
+            RemoveMentionFromUi(mentionId);
+        }
+    }
+
+    private void HandleDismissAction(string mentionId)
+    {
+        if (IsDisposed)
+        {
+            return;
+        }
+
+        _notificationService.Dismiss(mentionId);
+        RemoveMentionFromUi(mentionId);
+    }
+
+    private void HandleSnoozeAction(string mentionId, TimeSpan duration)
+    {
+        if (IsDisposed)
+        {
+            return;
+        }
+
+        _notificationService.Snooze(mentionId, duration);
+        RemoveMentionFromUi(mentionId);
+    }
+
+    private void HandlePeekToggled(string mentionId, bool isExpanded)
+    {
+        if (IsDisposed)
+        {
+            return;
+        }
+
+        _uiDispatcher.Invoke(() =>
+        {
+            if (IsDisposed)
+            {
+                return;
+            }
+
+            var entry = _visibleBanners.FirstOrDefault(
+                v => string.Equals(v.Mention.Id, mentionId, StringComparison.OrdinalIgnoreCase));
+            if (entry is null || entry.IsClosing)
+            {
+                return;
+            }
+
+            if (isExpanded)
+            {
+                PauseAutoDismissTimer(entry);
+            }
+            else
+            {
+                ResumeAutoDismissTimer(entry);
+            }
+
+            if (!entry.IsClosing && _visibleBanners.Contains(entry))
+            {
+                RepositionVisibleBanners();
+            }
+        });
+    }
+
+    private VisibleBannerEntry CreateAndStageVisibleBanner(MentionNotificationViewModel mention)
+    {
+        var viewModel = new AlertBannerViewModel(
+            mention,
+            _timeProvider.GetUtcNow(),
+            HandleOpenAction,
+            HandleDismissAction,
+            HandleSnoozeAction,
+            HandlePeekToggled);
+
+        var handle = _windowFactory(viewModel);
+        var entry = new VisibleBannerEntry(mention, viewModel, handle);
+        entry.AttachHandlers(
+            (_, _) => OnBannerHandleClosed(entry),
+            (_, _) => OnBannerHandleSizeChanged(entry));
+        _visibleBanners.Add(entry);
+        return entry;
+    }
+
+    private void OnBannerHandleSizeChanged(VisibleBannerEntry entry)
+    {
+        if (IsDisposed || entry.IsClosing)
+        {
+            return;
+        }
+
+        _uiDispatcher.BeginInvoke(() =>
+        {
+            if (IsDisposed || entry.IsClosing || !_visibleBanners.Contains(entry))
+            {
+                return;
+            }
+
+            RepositionVisibleBanners();
+        });
+    }
+
+    private void OnBannerHandleClosed(VisibleBannerEntry entry)
+    {
+        if (IsDisposed || entry.IsClosing)
+        {
+            return;
+        }
+
+        _uiDispatcher.Invoke(() =>
+        {
+            if (IsDisposed || entry.IsClosing)
+            {
+                return;
+            }
+
+            entry.IsClosing = true;
+            entry.StopAutoDismissTimer();
+            entry.DetachHandlers();
+            if (!_visibleBanners.Remove(entry))
+            {
+                return;
+            }
+
+            var promoted = PromoteQueuedBanners();
+            UpdateOverflowIndicators();
+            RepositionVisibleBanners();
+            ShowPromotedBanners(promoted);
+            StopTimestampTimerIfIdle();
+        });
+    }
+
+    private void RemoveMentionFromUi(string mentionId)
+    {
+        var removedVisible = false;
+        var visibleIndex = _visibleBanners.FindIndex(
+            entry => string.Equals(entry.Mention.Id, mentionId, StringComparison.OrdinalIgnoreCase));
+
+        if (visibleIndex >= 0)
+        {
+            var entry = _visibleBanners[visibleIndex];
+            _visibleBanners.RemoveAt(visibleIndex);
+            entry.IsClosing = true;
+            entry.StopAutoDismissTimer();
+            entry.DetachHandlers();
+            entry.Handle.Close();
+            removedVisible = true;
+        }
+
+        var removedQueued = false;
+        for (var i = _queuedMentions.Count - 1; i >= 0; i--)
+        {
+            if (string.Equals(_queuedMentions[i].Id, mentionId, StringComparison.OrdinalIgnoreCase))
+            {
+                _queuedMentions.RemoveAt(i);
+                removedQueued = true;
+            }
+        }
+
+        if (!removedVisible && !removedQueued)
+        {
+            return;
+        }
+
+        var promoted = removedVisible ? PromoteQueuedBanners() : [];
+        UpdateOverflowIndicators();
+        RepositionVisibleBanners();
+        ShowPromotedBanners(promoted);
+        StopTimestampTimerIfIdle();
+    }
+
+    private List<VisibleBannerEntry> PromoteQueuedBanners()
+    {
+        var promoted = new List<VisibleBannerEntry>();
+
+        while (_visibleBanners.Count < AlertBannerLayoutCalculator.MaxVisibleBanners && _queuedMentions.Count > 0)
+        {
+            var next = _queuedMentions[0];
+            _queuedMentions.RemoveAt(0);
+
+            if (IsAlreadyTrackedVisible(next.Id))
+            {
+                continue;
+            }
+
+            promoted.Add(CreateAndStageVisibleBanner(next));
+        }
+
+        return promoted;
+    }
+
+    private void ShowPromotedBanners(IReadOnlyList<VisibleBannerEntry> promoted)
+    {
+        if (promoted.Count == 0)
+        {
+            return;
+        }
+
+        ShowAndArmVisibleEntries(promoted);
+        RepositionVisibleBanners();
+        EnsureTimestampTimerRunning();
+    }
+
+    private void ShowAndArmVisibleEntries(IEnumerable<VisibleBannerEntry> entries)
+    {
+        foreach (var entry in entries)
+        {
+            if (entry.IsClosing || !_visibleBanners.Contains(entry))
+            {
+                continue;
+            }
+
+            entry.Handle.Show();
+            if (!entry.IsClosing && _visibleBanners.Contains(entry))
+            {
+                StartAutoDismissTimer(entry);
+            }
+        }
+    }
+
+    private void UpdateOverflowIndicators()
+    {
+        if (_visibleBanners.Count == 0)
+        {
+            return;
+        }
+
+        var topIndex = _visibleBanners.Count - 1;
+        for (var i = 0; i < _visibleBanners.Count; i++)
+        {
+            _visibleBanners[i].ViewModel.UpdateOverflowCount(i == topIndex ? _queuedMentions.Count : 0);
+        }
+    }
+
+    private void RepositionVisibleBanners()
+    {
+        if (_visibleBanners.Count == 0)
+        {
+            return;
+        }
+
+        var workArea = _workAreaProvider();
+        var heights = new double[_visibleBanners.Count];
+        var width = AlertBannerLayoutCalculator.DefaultBannerWidth;
+
+        for (var i = 0; i < _visibleBanners.Count; i++)
+        {
+            var handle = _visibleBanners[i].Handle;
+            heights[i] = handle.Height > 0 ? handle.Height : AlertBannerLayoutCalculator.DefaultBannerHeight;
+            if (i == 0 && handle.Width > 0)
+            {
+                width = handle.Width;
+            }
+        }
+
+        var rects = AlertBannerLayoutCalculator.CalculateStackPositions(workArea, heights, width);
+        for (var i = 0; i < _visibleBanners.Count; i++)
+        {
+            var rect = rects[i];
+            _visibleBanners[i].Handle.SetPosition(rect.Left, rect.Top);
+        }
+    }
+
+    private void CloseAllBannersInternal()
+    {
+        _queuedMentions.Clear();
+
+        if (_visibleBanners.Count > 0)
+        {
+            var toClose = _visibleBanners.ToArray();
+            _visibleBanners.Clear();
+
+            foreach (var entry in toClose)
+            {
+                entry.IsClosing = true;
+                entry.StopAutoDismissTimer();
+                entry.DetachHandlers();
+                entry.Handle.Close();
+            }
+        }
+
+        StopTimestampTimer();
+    }
+
+    private bool IsAlreadyTrackedLocked(string mentionId) =>
+        IsAlreadyTrackedVisible(mentionId) ||
+        _queuedMentions.Any(m => string.Equals(m.Id, mentionId, StringComparison.OrdinalIgnoreCase));
+
+    private bool IsAlreadyTrackedVisible(string mentionId) =>
+        _visibleBanners.Any(v => string.Equals(v.Mention.Id, mentionId, StringComparison.OrdinalIgnoreCase));
+
+    private void EnsureTimestampTimerRunning()
+    {
+        if (IsDisposed || _visibleBanners.Count == 0 || _timestampRefreshTimer is not null)
+        {
+            return;
+        }
+
+        _timestampRefreshTimer = _timeProvider.CreateTimer(
+            OnTimestampRefreshTick,
+            state: null,
+            TimestampRefreshInterval,
+            TimestampRefreshInterval);
+    }
+
+    private void StopTimestampTimerIfIdle()
+    {
+        if (_visibleBanners.Count == 0)
+        {
+            StopTimestampTimer();
+        }
+    }
+
+    private void StopTimestampTimer()
+    {
+        var timer = Interlocked.Exchange(ref _timestampRefreshTimer, null);
+        timer?.Dispose();
+    }
+
+    private void OnTimestampRefreshTick(object? state)
+    {
+        if (IsDisposed)
+        {
+            return;
+        }
+
+        _uiDispatcher.BeginInvoke(() =>
+        {
+            if (IsDisposed || _visibleBanners.Count == 0)
+            {
+                return;
+            }
+
+            var nowUtc = _timeProvider.GetUtcNow();
+            foreach (var entry in _visibleBanners)
+            {
+                entry.ViewModel.RefreshTimestamp(nowUtc);
+            }
+        });
+    }
+
+    private void StartAutoDismissTimer(VisibleBannerEntry entry)
+    {
+        if (_autoDismissDuration is not { } duration || IsDisposed || entry.IsClosing)
+        {
+            return;
+        }
+
+        entry.RemainingAutoDismiss = duration;
+        if (entry.ViewModel.IsPeekExpanded)
+        {
+            entry.AutoDismissDeadlineUtc = null;
+            return;
+        }
+
+        ArmAutoDismissTimer(entry, duration);
+    }
+
+    private void PauseAutoDismissTimer(VisibleBannerEntry entry)
+    {
+        if (!_autoDismissDuration.HasValue)
+        {
+            return;
+        }
+
+        entry.StopAutoDismissTimer();
+
+        if (entry.AutoDismissDeadlineUtc is { } deadline)
+        {
+            var remaining = deadline - _timeProvider.GetUtcNow();
+            entry.RemainingAutoDismiss = remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero;
+            entry.AutoDismissDeadlineUtc = null;
+        }
+        else
+        {
+            entry.RemainingAutoDismiss ??= _autoDismissDuration.Value;
+        }
+    }
+
+    private void ResumeAutoDismissTimer(VisibleBannerEntry entry)
+    {
+        if (_autoDismissDuration is not { } defaultDuration || IsDisposed || entry.IsClosing || entry.ViewModel.IsPeekExpanded)
+        {
+            return;
+        }
+
+        var remaining = entry.RemainingAutoDismiss ?? defaultDuration;
+        if (remaining < TimeSpan.Zero)
+        {
+            remaining = TimeSpan.Zero;
+        }
+
+        entry.RemainingAutoDismiss = remaining;
+        if (remaining == TimeSpan.Zero)
+        {
+            RemoveMentionFromUi(entry.Mention.Id);
+            return;
+        }
+
+        ArmAutoDismissTimer(entry, remaining);
+    }
+
+    private void ArmAutoDismissTimer(VisibleBannerEntry entry, TimeSpan delay)
+    {
+        entry.StopAutoDismissTimer();
+        var clampedDelay = delay > TimeSpan.Zero ? delay : TimeSpan.Zero;
+        entry.RemainingAutoDismiss = clampedDelay;
+        entry.AutoDismissDeadlineUtc = _timeProvider.GetUtcNow() + clampedDelay;
+        entry.AutoDismissTimer = _timeProvider.CreateTimer(
+            OnAutoDismissTimerTick,
+            entry,
+            clampedDelay,
+            Timeout.InfiniteTimeSpan);
+    }
+
+    private void OnAutoDismissTimerTick(object? state)
+    {
+        if (IsDisposed || state is not VisibleBannerEntry entry || entry.IsClosing)
+        {
+            return;
+        }
+
+        _uiDispatcher.BeginInvoke(() =>
+        {
+            if (IsDisposed || entry.IsClosing || entry.ViewModel.IsPeekExpanded)
+            {
+                return;
+            }
+
+            if (!_visibleBanners.Contains(entry))
+            {
+                return;
+            }
+
+            RemoveMentionFromUi(entry.Mention.Id);
+        });
+    }
+
+    private static BannerRect GetSystemWorkArea()
+    {
+        var workArea = SystemParameters.WorkArea;
+        return new BannerRect(workArea.Left, workArea.Top, workArea.Width, workArea.Height);
+    }
+
+    private sealed class VisibleBannerEntry(
+        MentionNotificationViewModel mention,
+        AlertBannerViewModel viewModel,
+        IAlertBannerWindowHandle handle)
+    {
+        private EventHandler? _closedHandler;
+        private EventHandler? _sizeChangedHandler;
+
+        public MentionNotificationViewModel Mention { get; } = mention;
+
+        public AlertBannerViewModel ViewModel { get; } = viewModel;
+
+        public IAlertBannerWindowHandle Handle { get; } = handle;
+
+        public bool IsClosing { get; set; }
+
+        public ITimer? AutoDismissTimer { get; set; }
+
+        public DateTimeOffset? AutoDismissDeadlineUtc { get; set; }
+
+        public TimeSpan? RemainingAutoDismiss { get; set; }
+
+        public void AttachHandlers(EventHandler closedHandler, EventHandler sizeChangedHandler)
+        {
+            _closedHandler = closedHandler;
+            _sizeChangedHandler = sizeChangedHandler;
+            Handle.Closed += closedHandler;
+            Handle.SizeChanged += sizeChangedHandler;
+        }
+
+        public void DetachHandlers()
+        {
+            if (_closedHandler is not null)
+            {
+                Handle.Closed -= _closedHandler;
+                _closedHandler = null;
+            }
+
+            if (_sizeChangedHandler is not null)
+            {
+                Handle.SizeChanged -= _sizeChangedHandler;
+                _sizeChangedHandler = null;
+            }
+        }
+
+        public void StopAutoDismissTimer()
+        {
+            var timer = AutoDismissTimer;
+            AutoDismissTimer = null;
+            timer?.Dispose();
+        }
+    }
+}

@@ -1,0 +1,79 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- Surfaces -->
+    <SolidColorBrush x:Key="WindowBackgroundBrush" Color="#F8F9FB" />
+    <SolidColorBrush x:Key="SurfaceBackgroundBrush" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="SurfaceElevatedBrush" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="SurfaceSubtleBrush" Color="#F6F8FA" />
+    <SolidColorBrush x:Key="SurfaceHoverBrush" Color="#F1F5F9" />
+    <SolidColorBrush x:Key="SurfacePressedBrush" Color="#E2E8F0" />
+    <SolidColorBrush x:Key="CardBackgroundBrush" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="CardHoverBackgroundBrush" Color="#F8FAFC" />
+    <SolidColorBrush x:Key="CardUnreadBackgroundBrush" Color="#EFF6FF" />
+    <SolidColorBrush x:Key="CardUnreadHoverBackgroundBrush" Color="#E0EEFF" />
+    <SolidColorBrush x:Key="InputBackgroundBrush" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="InputDisabledBackgroundBrush" Color="#F1F5F9" />
+    <SolidColorBrush x:Key="EmptyStateIconBackgroundBrush" Color="#E2E8F0" />
+
+    <!-- Borders & Dividers -->
+    <SolidColorBrush x:Key="WindowBorderBrush" Color="#CBD5E1" />
+    <SolidColorBrush x:Key="CardBorderBrush" Color="#E2E8F0" />
+    <SolidColorBrush x:Key="CardHoverBorderBrush" Color="#CBD5E1" />
+    <SolidColorBrush x:Key="CardUnreadBorderBrush" Color="#BFDBFE" />
+    <SolidColorBrush x:Key="CardUnreadHoverBorderBrush" Color="#93C5FD" />
+    <SolidColorBrush x:Key="DividerBrush" Color="#E2E8F0" />
+    <SolidColorBrush x:Key="HeaderBorderBrush" Color="#E2E8F0" />
+    <SolidColorBrush x:Key="InputBorderBrush" Color="#D0D7DE" />
+    <SolidColorBrush x:Key="ControlBorderBrush" Color="#CBD5E1" />
+    <SolidColorBrush x:Key="ControlHoverBorderBrush" Color="#94A3B8" />
+
+    <!-- Text Hierarchy -->
+    <SolidColorBrush x:Key="PrimaryTextBrush" Color="#0F172A" />
+    <SolidColorBrush x:Key="HeadingTextBrush" Color="#1F2328" />
+    <SolidColorBrush x:Key="BodyTextBrush" Color="#334155" />
+    <SolidColorBrush x:Key="SecondaryTextBrush" Color="#475569" />
+    <SolidColorBrush x:Key="MutedTextBrush" Color="#57606A" />
+    <SolidColorBrush x:Key="SubtleTextBrush" Color="#64748B" />
+    <SolidColorBrush x:Key="DisabledTextBrush" Color="#94A3B8" />
+    <SolidColorBrush x:Key="InverseTextBrush" Color="#FFFFFF" />
+
+    <!-- Accent & Actions -->
+    <SolidColorBrush x:Key="AccentBrush" Color="#2563EB" />
+    <SolidColorBrush x:Key="AccentHoverBrush" Color="#1D4ED8" />
+    <SolidColorBrush x:Key="AccentPressedBrush" Color="#1E40AF" />
+    <SolidColorBrush x:Key="AccentTextBrush" Color="#1D4ED8" />
+    <SolidColorBrush x:Key="AccentSubtleBackgroundBrush" Color="#EFF6FF" />
+    <SolidColorBrush x:Key="AccentSubtleHoverBrush" Color="#DBEAFE" />
+    <SolidColorBrush x:Key="AccentSubtleBorderBrush" Color="#BFDBFE" />
+    <SolidColorBrush x:Key="AccentSubtleHoverBorderBrush" Color="#93C5FD" />
+    <SolidColorBrush x:Key="SecondaryButtonBackgroundBrush" Color="#F6F8FA" />
+    <SolidColorBrush x:Key="SecondaryButtonHoverBrush" Color="#E2E8F0" />
+    <SolidColorBrush x:Key="SecondaryButtonPressedBrush" Color="#CBD5E1" />
+    <SolidColorBrush x:Key="SecondaryButtonTextBrush" Color="#24292F" />
+    <SolidColorBrush x:Key="FilterTabBackgroundBrush" Color="#F1F5F9" />
+    <SolidColorBrush x:Key="FilterTabHoverBrush" Color="#E2E8F0" />
+    <SolidColorBrush x:Key="FilterTabTextBrush" Color="#475569" />
+    <SolidColorBrush x:Key="FilterTabBorderBrush" Color="#E2E8F0" />
+
+    <!-- Source Badges & Accent Bars -->
+    <SolidColorBrush x:Key="SourceWorkItemAccentBrush" Color="#2563EB" />
+    <SolidColorBrush x:Key="SourcePullRequestAccentBrush" Color="#7C3AED" />
+    <SolidColorBrush x:Key="SourceReviewerAccentBrush" Color="#0D9488" />
+    <SolidColorBrush x:Key="SourceBadgeDefaultBackgroundBrush" Color="#E2E8F0" />
+    <SolidColorBrush x:Key="SourceBadgeDefaultTextBrush" Color="#334155" />
+    <SolidColorBrush x:Key="SourceBadgeWorkItemBackgroundBrush" Color="#DBEAFE" />
+    <SolidColorBrush x:Key="SourceBadgeWorkItemTextBrush" Color="#1D4ED8" />
+    <SolidColorBrush x:Key="SourceBadgePullRequestBackgroundBrush" Color="#EDE9FE" />
+    <SolidColorBrush x:Key="SourceBadgePullRequestTextBrush" Color="#6D28D9" />
+    <SolidColorBrush x:Key="SourceBadgeReviewerBackgroundBrush" Color="#FEF3C7" />
+    <SolidColorBrush x:Key="SourceBadgeReviewerTextBrush" Color="#B45309" />
+
+    <!-- Feedback / Status -->
+    <SolidColorBrush x:Key="ErrorTextBrush" Color="#C42B1C" />
+    <SolidColorBrush x:Key="WarningTextBrush" Color="#9D5D00" />
+
+    <!-- Shadow -->
+    <Color x:Key="ShadowColor">#0F172A</Color>
+
+</ResourceDictionary>
