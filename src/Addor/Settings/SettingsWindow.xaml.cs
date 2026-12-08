@@ -44,12 +44,15 @@ public partial class SettingsWindow : Window
         _viewModel.Cancel();
     }
 
+    internal const string SoundFileDialogFilter =
+        "Audio Files (*.wav;*.mp3)|*.wav;*.mp3|WAV Audio Files (*.wav)|*.wav|MP3 Audio Files (*.mp3)|*.mp3|All Files (*.*)|*.*";
+
     private void OnBrowseSoundClick(object sender, RoutedEventArgs e)
     {
         var dialog = new OpenFileDialog
         {
             Title = "Select Notification Sound",
-            Filter = "WAV Audio Files (*.wav)|*.wav|All Files (*.*)|*.*",
+            Filter = SoundFileDialogFilter,
             CheckFileExists = true
         };
 
@@ -100,6 +103,11 @@ public partial class SettingsWindow : Window
     private async void OnTestTriageConnectionClick(object sender, RoutedEventArgs e)
     {
         await _viewModel.TestTriageConnectionAsync();
+    }
+
+    private async void OnRetriageAllItemsClick(object sender, RoutedEventArgs e)
+    {
+        await _viewModel.RetriageAllItemsAsync();
     }
 
     private void OnSaveSucceeded(object? sender, EventArgs e)

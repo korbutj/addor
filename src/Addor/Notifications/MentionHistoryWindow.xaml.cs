@@ -87,6 +87,14 @@ public partial class MentionHistoryWindow : Window
         }
     }
 
+    private async void OnRetriageMentionClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: string mentionId })
+        {
+            await _viewModel.RetriageItemAsync(mentionId);
+        }
+    }
+
     private void OnMentionCardClick(object sender, MouseButtonEventArgs e)
     {
         if (IsDescendantOfInteractiveElement(e.OriginalSource as DependencyObject))

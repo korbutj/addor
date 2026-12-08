@@ -35,4 +35,8 @@ public interface INotificationService : INotifyPropertyChanged, IDisposable
     bool Dismiss(string mentionId);
 
     bool Snooze(string mentionId, TimeSpan duration);
+
+    bool UpdateTriageCategory(string mentionId, NotificationTriageCategory category);
+
+    int UpdateTriageCategories(IReadOnlyDictionary<string, NotificationTriageCategory> categoriesById);
 }

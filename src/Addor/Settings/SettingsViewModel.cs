@@ -57,6 +57,7 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
     private readonly IStartupRegistrationService _startupRegistrationService;
     private readonly IAzureTenantService? _tenantService;
     private readonly INotificationTriageClassifier? _triageClassifier;
+    private readonly INotificationTriageService? _triageService;
     private readonly ILogger<SettingsViewModel>? _logger;
 
     private string _organizationUrl = string.Empty;
@@ -83,6 +84,7 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
     private string _triageTimeoutSecondsText = AppConfig.DefaultTriageTimeoutSeconds.ToString(CultureInfo.InvariantCulture);
     private NotificationTriageCategory _triageFallbackCategory = NotificationTriageCategory.H00man;
     private bool _isTestingTriageConnection;
+    private bool _isRetriagingAllItems;
     private string? _triageConnectionStatusMessage;
     private bool _triageConnectionTestSucceeded;
 
@@ -126,12 +128,14 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
         IStartupRegistrationService startupRegistrationService,
         ILogger<SettingsViewModel>? logger = null,
         IAzureTenantService? tenantService = null,
-        INotificationTriageClassifier? triageClassifier = null)
+        INotificationTriageClassifier? triageClassifier = null,
+        INotificationTriageService? triageService = null)
     {
         _configService = configService ?? throw new ArgumentNullException(nameof(configService));
         _startupRegistrationService = startupRegistrationService ?? throw new ArgumentNullException(nameof(startupRegistrationService));
         _tenantService = tenantService;
         _triageClassifier = triageClassifier;
+        _triageService = triageService;
         _logger = logger;
 
         LoadFromCurrentConfig();
@@ -317,11 +321,30 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
             if (SetProperty(ref _isTestingTriageConnection, value))
             {
                 OnPropertyChanged(nameof(CanTestTriageConnection));
+                OnPropertyChanged(nameof(CanRetriageAllItems));
             }
         }
     }
 
-    public bool CanTestTriageConnection => !IsTestingTriageConnection && _triageClassifier is not null;
+    public bool CanTestTriageConnection => !IsTestingTriageConnection && !IsRetriagingAllItems && _triageClassifier is not null;
+
+    public bool IsRetriagingAllItems
+    {
+        get => _isRetriagingAllItems;
+        private set
+        {
+            if (SetProperty(ref _isRetriagingAllItems, value))
+            {
+                OnPropertyChanged(nameof(CanTestTriageConnection));
+                OnPropertyChanged(nameof(CanRetriageAllItems));
+                OnPropertyChanged(nameof(RetriageAllButtonText));
+            }
+        }
+    }
+
+    public bool CanRetriageAllItems => !IsTestingTriageConnection && !IsRetriagingAllItems && _triageService is not null;
+
+    public string RetriageAllButtonText => IsRetriagingAllItems ? "Categorizing..." : "Categorize All Items";
 
     public string? TriageConnectionStatusMessage
     {
@@ -505,7 +528,7 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
     /// </summary>
     public async Task TestTriageConnectionAsync(CancellationToken cancellationToken = default)
     {
-        if (_triageClassifier is null || IsTestingTriageConnection)
+        if (_triageClassifier is null || IsTestingTriageConnection || IsRetriagingAllItems)
         {
             return;
         }
@@ -516,22 +539,7 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
 
         try
         {
-            var timeoutSeconds = int.TryParse(
-                    TriageTimeoutSecondsText.Trim(),
-                    NumberStyles.Integer,
-                    CultureInfo.InvariantCulture,
-                    out var parsedTimeout) &&
-                parsedTimeout >= AppConfig.MinTriageTimeoutSeconds &&
-                parsedTimeout <= AppConfig.MaxTriageTimeoutSeconds
-                ? parsedTimeout
-                : AppConfig.DefaultTriageTimeoutSeconds;
-
-            var settings = new TriageEndpointSettings(
-                TriageEndpointUrl.Trim(),
-                TriageModelName.Trim(),
-                TimeSpan.FromSeconds(timeoutSeconds),
-                TriageFallbackCategory);
-
+            var settings = BuildCurrentTriageEndpointSettings();
             var result = await _triageClassifier.TestConnectionAsync(settings, cancellationToken).ConfigureAwait(true);
             TriageConnectionTestSucceeded = result.Succeeded;
             TriageConnectionStatusMessage = result.Message;
@@ -550,6 +558,64 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
         {
             IsTestingTriageConnection = false;
         }
+    }
+
+    /// <summary>
+    /// Re-runs AI categorization for all currently existing notifications using the current triage settings.
+    /// </summary>
+    public async Task RetriageAllItemsAsync(CancellationToken cancellationToken = default)
+    {
+        if (_triageService is null || IsTestingTriageConnection || IsRetriagingAllItems)
+        {
+            return;
+        }
+
+        IsRetriagingAllItems = true;
+        TriageConnectionStatusMessage = null;
+        TriageConnectionTestSucceeded = false;
+
+        try
+        {
+            var settings = BuildCurrentTriageEndpointSettings();
+            var result = await _triageService.RetriageAllAsync(settings, cancellationToken).ConfigureAwait(true);
+            TriageConnectionTestSucceeded = true;
+            TriageConnectionStatusMessage = result.TotalCount == 0
+                ? "No existing items to categorize."
+                : $"Categorized {result.TotalCount} item(s): {result.AiCount} AI, {result.H00manCount} H00man.";
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogWarning(ex, "Unexpected error while re-categorizing existing notifications.");
+            TriageConnectionTestSucceeded = false;
+            TriageConnectionStatusMessage = $"Categorization failed: {ex.Message}";
+        }
+        finally
+        {
+            IsRetriagingAllItems = false;
+        }
+    }
+
+    private TriageEndpointSettings BuildCurrentTriageEndpointSettings()
+    {
+        var timeoutSeconds = int.TryParse(
+                TriageTimeoutSecondsText.Trim(),
+                NumberStyles.Integer,
+                CultureInfo.InvariantCulture,
+                out var parsedTimeout) &&
+            parsedTimeout >= AppConfig.MinTriageTimeoutSeconds &&
+            parsedTimeout <= AppConfig.MaxTriageTimeoutSeconds
+            ? parsedTimeout
+            : AppConfig.DefaultTriageTimeoutSeconds;
+
+        return new TriageEndpointSettings(
+            TriageEndpointUrl.Trim(),
+            TriageModelName.Trim(),
+            TimeSpan.FromSeconds(timeoutSeconds),
+            TriageFallbackCategory);
     }
 
     /// <summary>

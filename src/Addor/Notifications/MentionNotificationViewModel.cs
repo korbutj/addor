@@ -11,6 +11,8 @@ public sealed class MentionNotificationViewModel : INotifyPropertyChanged
     private bool _isOpened;
     private bool _isRead;
     private bool _isPeekExpanded;
+    private bool _isTriaging;
+    private NotificationTriageCategory _triageCategory;
     private DateTimeOffset? _openedAtUtc;
     private DateTimeOffset? _dismissedAtUtc;
     private DateTimeOffset? _snoozedUntilUtc;
@@ -37,7 +39,7 @@ public sealed class MentionNotificationViewModel : INotifyPropertyChanged
     {
         Id = id;
         SourceKind = sourceKind;
-        TriageCategory = triageCategory;
+        _triageCategory = triageCategory;
         ItemId = itemId;
         SourceLabel = sourceLabel;
         Title = title;
@@ -62,7 +64,22 @@ public sealed class MentionNotificationViewModel : INotifyPropertyChanged
 
     public NotificationSourceKind SourceKind { get; }
 
-    public NotificationTriageCategory TriageCategory { get; }
+    public NotificationTriageCategory TriageCategory => _triageCategory;
+
+    public bool IsTriaging
+    {
+        get => _isTriaging;
+        internal set
+        {
+            if (_isTriaging == value)
+            {
+                return;
+            }
+
+            _isTriaging = value;
+            OnPropertyChanged(nameof(IsTriaging));
+        }
+    }
 
     public int ItemId { get; }
 
@@ -150,9 +167,11 @@ public sealed class MentionNotificationViewModel : INotifyPropertyChanged
         _ => "Notification"
     };
 
-    public bool HasTriageCategory => TriageCategory != NotificationTriageCategory.Unknown;
+    public bool HasTriageCategory => _triageCategory != NotificationTriageCategory.Unknown;
 
-    public string TriageBadgeText => TriageCategory switch
+    public bool IsUncategorized => _triageCategory == NotificationTriageCategory.Unknown;
+
+    public string TriageBadgeText => _triageCategory switch
     {
         NotificationTriageCategory.Ai => "AI",
         NotificationTriageCategory.H00man => "H00man",
@@ -192,13 +211,32 @@ public sealed class MentionNotificationViewModel : INotifyPropertyChanged
     }
 
     /// <summary>
+    /// Converts this view-model into a <see cref="MentionNotification"/> payload suitable for triage classification.
+    /// </summary>
+    public MentionNotification ToNotification() => new()
+    {
+        Id = Id,
+        SourceKind = SourceKind,
+        TriageCategory = _triageCategory,
+        ItemId = ItemId,
+        SourceLabel = SourceLabel,
+        Title = Title,
+        Project = Project,
+        AuthorDisplayName = AuthorDisplayName,
+        Snippet = Snippet,
+        FullMessage = FullMessage,
+        DeepLinkUrl = DeepLinkUrl,
+        MentionedAtUtc = MentionedAtUtc
+    };
+
+    /// <summary>
     /// Converts this view-model's current state into a persistence <see cref="NotificationStateEntry"/>.
     /// </summary>
     public NotificationStateEntry ToStateEntry() => new()
     {
         Id = Id,
         SourceKind = SourceKind,
-        TriageCategory = TriageCategory,
+        TriageCategory = _triageCategory,
         ItemId = ItemId,
         SourceLabel = SourceLabel,
         Title = Title,
@@ -220,12 +258,38 @@ public sealed class MentionNotificationViewModel : INotifyPropertyChanged
     {
         ArgumentNullException.ThrowIfNull(entry);
 
+        ApplyTriageCategory(entry.TriageCategory);
         ApplyState(
             entry.IsOpened,
             entry.IsRead,
             entry.OpenedAtUtc,
             entry.DismissedAtUtc,
             entry.SnoozedUntilUtc);
+    }
+
+    internal void ApplyTriageCategory(NotificationTriageCategory triageCategory)
+    {
+        if (_triageCategory == triageCategory)
+        {
+            return;
+        }
+
+        var hadTriageCategory = HasTriageCategory;
+        var wasUncategorized = IsUncategorized;
+        _triageCategory = triageCategory;
+
+        OnPropertyChanged(nameof(TriageCategory));
+        OnPropertyChanged(nameof(TriageBadgeText));
+
+        if (hadTriageCategory != HasTriageCategory)
+        {
+            OnPropertyChanged(nameof(HasTriageCategory));
+        }
+
+        if (wasUncategorized != IsUncategorized)
+        {
+            OnPropertyChanged(nameof(IsUncategorized));
+        }
     }
 
     internal void ApplyState(

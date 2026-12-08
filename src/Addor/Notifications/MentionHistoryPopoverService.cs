@@ -1,4 +1,5 @@
 using Addor.Tray;
+using Addor.Triage;
 using Microsoft.Extensions.Logging;
 
 namespace Addor.Notifications;
@@ -89,6 +90,7 @@ public sealed class MentionHistoryPopoverService : IMentionHistoryPopoverService
     private readonly Func<MentionHistoryViewModel, IMentionHistoryWindowHandle> _windowFactory;
     private readonly Func<PopoverBounds> _workAreaProvider;
     private readonly ILogger<MentionHistoryPopoverService>? _logger;
+    private readonly INotificationTriageService? _triageService;
 
     private IMentionHistoryWindowHandle? _activeWindow;
     private MentionHistoryViewModel? _activeViewModel;
@@ -102,7 +104,8 @@ public sealed class MentionHistoryPopoverService : IMentionHistoryPopoverService
         TimeProvider? timeProvider = null,
         Func<MentionHistoryViewModel, IMentionHistoryWindowHandle>? windowFactory = null,
         Func<PopoverBounds>? workAreaProvider = null,
-        ILogger<MentionHistoryPopoverService>? logger = null)
+        ILogger<MentionHistoryPopoverService>? logger = null,
+        INotificationTriageService? triageService = null)
     {
         _notificationService = notificationService ?? throw new ArgumentNullException(nameof(notificationService));
         _uiDispatcher = uiDispatcher ?? throw new ArgumentNullException(nameof(uiDispatcher));
@@ -110,6 +113,7 @@ public sealed class MentionHistoryPopoverService : IMentionHistoryPopoverService
         _windowFactory = windowFactory ?? (viewModel => new WpfMentionHistoryWindowHandle(new MentionHistoryWindow(viewModel)));
         _workAreaProvider = workAreaProvider ?? GetPrimaryWorkAreaBounds;
         _logger = logger;
+        _triageService = triageService;
     }
 
     public bool IsOpen => Volatile.Read(ref _activeWindow) is not null;
@@ -205,7 +209,7 @@ public sealed class MentionHistoryPopoverService : IMentionHistoryPopoverService
             return;
         }
 
-        var viewModel = new MentionHistoryViewModel(_notificationService);
+        var viewModel = new MentionHistoryViewModel(_notificationService, _triageService);
         IMentionHistoryWindowHandle window;
 
         try

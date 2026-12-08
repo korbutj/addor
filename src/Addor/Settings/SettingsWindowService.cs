@@ -55,6 +55,7 @@ public sealed class SettingsWindowService : ISettingsWindowService
     private readonly IAzureTenantService? _tenantService;
     private readonly IThemeService? _themeService;
     private readonly INotificationTriageClassifier? _triageClassifier;
+    private readonly INotificationTriageService? _triageService;
     private readonly Func<SettingsViewModel, ISettingsWindowHandle> _windowFactory;
 
     private ISettingsWindowHandle? _activeWindow;
@@ -68,7 +69,8 @@ public sealed class SettingsWindowService : ISettingsWindowService
         Func<SettingsViewModel, ISettingsWindowHandle>? windowFactory = null,
         IAzureTenantService? tenantService = null,
         IThemeService? themeService = null,
-        INotificationTriageClassifier? triageClassifier = null)
+        INotificationTriageClassifier? triageClassifier = null,
+        INotificationTriageService? triageService = null)
     {
         _configService = configService ?? throw new ArgumentNullException(nameof(configService));
         _startupRegistrationService = startupRegistrationService ?? throw new ArgumentNullException(nameof(startupRegistrationService));
@@ -78,6 +80,7 @@ public sealed class SettingsWindowService : ISettingsWindowService
         _tenantService = tenantService;
         _themeService = themeService;
         _triageClassifier = triageClassifier;
+        _triageService = triageService;
         _windowFactory = windowFactory ?? (viewModel => new WpfSettingsWindowHandle(new SettingsWindow(viewModel, _themeService)));
     }
 
@@ -103,7 +106,8 @@ public sealed class SettingsWindowService : ISettingsWindowService
                 _startupRegistrationService,
                 viewModelLogger,
                 _tenantService,
-                _triageClassifier);
+                _triageClassifier,
+                _triageService);
             var window = _windowFactory(viewModel);
 
             void OnWindowClosed(object? sender, EventArgs args)

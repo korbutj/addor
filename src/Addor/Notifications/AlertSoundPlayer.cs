@@ -17,7 +17,7 @@ public interface IAlertSoundPlayer
 }
 
 /// <summary>
-/// Plays either a configured custom <c>.wav</c> sound or the Windows system exclamation sound,
+/// Plays either a configured custom <c>.wav</c> or <c>.mp3</c> sound or the Windows system exclamation sound,
 /// respecting <see cref="AppConfig.SoundEnabled"/>, <see cref="NotificationMode.Silent"/>, and burst throttling.
 /// </summary>
 public sealed class AlertSoundPlayer : IAlertSoundPlayer, IDisposable
@@ -34,6 +34,9 @@ public sealed class AlertSoundPlayer : IAlertSoundPlayer, IDisposable
     private readonly object _playerSyncRoot = new();
     private DateTimeOffset? _lastPlayedUtc;
     private System.Media.SoundPlayer? _soundPlayer;
+    private Windows.Media.Playback.MediaPlayer? _mediaPlayer;
+    private Windows.Media.Core.MediaSource? _mediaSource;
+    private string? _mediaPlayerSourcePath;
     private int _disposed;
 
     public AlertSoundPlayer(
@@ -105,6 +108,7 @@ public sealed class AlertSoundPlayer : IAlertSoundPlayer, IDisposable
         {
             _soundPlayer?.Dispose();
             _soundPlayer = null;
+            DisposeMediaPlayerLocked();
         }
     }
 
@@ -114,15 +118,13 @@ public sealed class AlertSoundPlayer : IAlertSoundPlayer, IDisposable
         {
             try
             {
-                lock (_playerSyncRoot)
+                if (IsMp3File(soundPath))
                 {
-                    if (_soundPlayer is null || !string.Equals(_soundPlayer.SoundLocation, soundPath, StringComparison.OrdinalIgnoreCase))
-                    {
-                        _soundPlayer?.Dispose();
-                        _soundPlayer = new System.Media.SoundPlayer(soundPath);
-                    }
-
-                    _soundPlayer.Play();
+                    PlayMp3Sound(soundPath);
+                }
+                else
+                {
+                    PlayWavSound(soundPath);
                 }
 
                 return;
@@ -138,11 +140,98 @@ public sealed class AlertSoundPlayer : IAlertSoundPlayer, IDisposable
                 {
                     _soundPlayer?.Dispose();
                     _soundPlayer = null;
+                    DisposeMediaPlayerLocked();
                 }
             }
         }
 
         System.Media.SystemSounds.Exclamation.Play();
+    }
+
+    private void PlayWavSound(string soundPath)
+    {
+        lock (_playerSyncRoot)
+        {
+            if (_soundPlayer is null || !string.Equals(_soundPlayer.SoundLocation, soundPath, StringComparison.OrdinalIgnoreCase))
+            {
+                _soundPlayer?.Dispose();
+                _soundPlayer = new System.Media.SoundPlayer(soundPath);
+            }
+
+            _soundPlayer.Play();
+        }
+    }
+
+    private void PlayMp3Sound(string soundPath)
+    {
+        lock (_playerSyncRoot)
+        {
+            if (_mediaPlayer is null)
+            {
+                _mediaPlayer = new Windows.Media.Playback.MediaPlayer();
+                _mediaPlayer.MediaFailed += OnMediaPlayerFailed;
+            }
+
+            if (!string.Equals(_mediaPlayerSourcePath, soundPath, StringComparison.OrdinalIgnoreCase))
+            {
+                var previousSource = _mediaSource;
+                var nextSource = Windows.Media.Core.MediaSource.CreateFromUri(new Uri(Path.GetFullPath(soundPath)));
+                _mediaPlayer.Source = nextSource;
+                _mediaSource = nextSource;
+                _mediaPlayerSourcePath = soundPath;
+                previousSource?.Dispose();
+            }
+            else
+            {
+                _mediaPlayer.PlaybackSession.Position = TimeSpan.Zero;
+            }
+
+            _mediaPlayer.Play();
+        }
+    }
+
+    private void OnMediaPlayerFailed(
+        Windows.Media.Playback.MediaPlayer sender,
+        Windows.Media.Playback.MediaPlayerFailedEventArgs args)
+    {
+        string? failedPath;
+        lock (_playerSyncRoot)
+        {
+            failedPath = _mediaPlayerSourcePath;
+            _mediaPlayerSourcePath = null;
+            _mediaPlayer?.Source = null;
+            _mediaSource?.Dispose();
+            _mediaSource = null;
+        }
+
+        _logger?.LogWarning(
+            args.ExtendedErrorCode,
+            "Failed to play custom MP3 alert sound '{SoundPath}' ({Error}: {ErrorMessage}). Falling back to system exclamation sound.",
+            failedPath,
+            args.Error,
+            args.ErrorMessage);
+
+        System.Media.SystemSounds.Exclamation.Play();
+    }
+
+    private void DisposeMediaPlayerLocked()
+    {
+        if (_mediaPlayer is not null)
+        {
+            _mediaPlayer.MediaFailed -= OnMediaPlayerFailed;
+            _mediaPlayer.Source = null;
+            _mediaPlayer.Dispose();
+            _mediaPlayer = null;
+        }
+
+        _mediaSource?.Dispose();
+        _mediaSource = null;
+        _mediaPlayerSourcePath = null;
+    }
+
+    internal static bool IsMp3File(string soundPath)
+    {
+        return string.Equals(Path.GetExtension(soundPath), ".mp3", StringComparison.OrdinalIgnoreCase);
     }
 
     private static string? ResolveExistingSoundPath(string? customSoundPath)

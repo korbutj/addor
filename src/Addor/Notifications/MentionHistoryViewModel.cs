@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Windows.Input;
+using Addor.Triage;
 
 namespace Addor.Notifications;
 
@@ -22,6 +23,7 @@ public enum MentionHistoryFilter
 public sealed class MentionHistoryViewModel : INotifyPropertyChanged, IDisposable
 {
     private readonly INotificationService _notificationService;
+    private readonly INotificationTriageService? _triageService;
 
     private MentionHistoryFilter _selectedFilter = MentionHistoryFilter.All;
     private int _lastUnreadCount;
@@ -31,9 +33,12 @@ public sealed class MentionHistoryViewModel : INotifyPropertyChanged, IDisposabl
     private bool _lastIsEmpty;
     private bool _disposed;
 
-    public MentionHistoryViewModel(INotificationService notificationService)
+    public MentionHistoryViewModel(
+        INotificationService notificationService,
+        INotificationTriageService? triageService = null)
     {
         _notificationService = notificationService ?? throw new ArgumentNullException(nameof(notificationService));
+        _triageService = triageService;
 
         _notificationService.Mentions.CollectionChanged += OnMentionsCollectionChanged;
         _notificationService.MentionStateChanged += OnMentionStateChanged;
@@ -91,6 +96,8 @@ public sealed class MentionHistoryViewModel : INotifyPropertyChanged, IDisposabl
     public int H00manCount => _notificationService.Mentions.Count(m => m.TriageCategory == NotificationTriageCategory.H00man);
 
     public bool HasUnread => UnreadCount > 0;
+
+    public bool IsCategorizeAvailable => _triageService is not null;
 
     public ObservableCollection<MentionNotificationViewModel> FilteredMentions { get; } = [];
 
@@ -176,6 +183,16 @@ public sealed class MentionHistoryViewModel : INotifyPropertyChanged, IDisposabl
         }
 
         _notificationService.MarkAllRead();
+    }
+
+    public Task RetriageItemAsync(string mentionId, CancellationToken cancellationToken = default)
+    {
+        if (_disposed || _triageService is null || string.IsNullOrWhiteSpace(mentionId))
+        {
+            return Task.CompletedTask;
+        }
+
+        return _triageService.RetriageItemAsync(mentionId, cancellationToken: cancellationToken);
     }
 
     public void Dispose()

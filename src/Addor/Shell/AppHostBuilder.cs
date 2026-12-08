@@ -148,12 +148,19 @@ public static class AppHostBuilder
                         sp.GetRequiredService<INotificationService>(),
                         sp.GetRequiredService<ILogger<WindowsNativeToastAdapter>>()));
                 services.AddSingleton<INotificationDispatcher, NotificationDispatcher>();
+                services.AddSingleton<INotificationTriageService>(sp => new NotificationTriageService(
+                    sp.GetRequiredService<INotificationService>(),
+                    sp.GetRequiredService<INotificationTriageClassifier>(),
+                    sp.GetRequiredService<IConfigService>(),
+                    sp.GetRequiredService<IUiThreadDispatcher>(),
+                    sp.GetRequiredService<ILogger<NotificationTriageService>>()));
                 services.AddSingleton<IMentionHistoryPopoverService>(sp =>
                     new MentionHistoryPopoverService(
                         sp.GetRequiredService<INotificationService>(),
                         sp.GetRequiredService<IUiThreadDispatcher>(),
                         sp.GetRequiredService<TimeProvider>(),
-                        logger: sp.GetRequiredService<ILogger<MentionHistoryPopoverService>>()));
+                        logger: sp.GetRequiredService<ILogger<MentionHistoryPopoverService>>(),
+                        triageService: sp.GetRequiredService<INotificationTriageService>()));
                 services.AddSingleton<ITrayController, TrayController>();
                 services.AddSingleton<IPollingHealthReporter, PollingHealthCoordinator>();
                 services.AddSingleton<ISystemPowerAndNetworkEvents, WindowsSystemPowerAndNetworkEvents>();
@@ -192,7 +199,8 @@ public static class AppHostBuilder
                     sp.GetService<ILoggerFactory>(),
                     tenantService: sp.GetRequiredService<IAzureTenantService>(),
                     themeService: sp.GetRequiredService<IThemeService>(),
-                    triageClassifier: sp.GetRequiredService<INotificationTriageClassifier>()));
+                    triageClassifier: sp.GetRequiredService<INotificationTriageClassifier>(),
+                    triageService: sp.GetRequiredService<INotificationTriageService>()));
                 services.AddSingleton<IAppLifecycle, AppLifecycle>();
                 services.AddSingleton<IConfigService>(sp =>
                 {

@@ -290,6 +290,60 @@ public sealed class NotificationDispatcherTests : IDisposable
     }
 
     [Fact]
+    public void AlertSoundPlayer_UsesExistingCustomMp3SoundPathAndFallsBackToNullWhenMissing()
+    {
+        Directory.CreateDirectory(_tempDir);
+        var customMp3Path = Path.Combine(_tempDir, "mention.mp3");
+        File.WriteAllBytes(customMp3Path, [0x49, 0x44, 0x33, 0x03]);
+
+        var timeProvider = new FakeTimeProvider(new DateTimeOffset(2026, 12, 7, 18, 0, 0, TimeSpan.Zero));
+        var configService = new FakeConfigService(new AppConfig
+        {
+            SoundEnabled = true,
+            CustomSoundPath = customMp3Path,
+            NotificationMode = NotificationMode.Banner
+        });
+
+        var playedPaths = new List<string?>();
+        using var player = new AlertSoundPlayer(
+            configService,
+            timeProvider,
+            throttleWindow: TimeSpan.FromSeconds(2),
+            playAction: playedPaths.Add,
+            NullLogger<AlertSoundPlayer>.Instance);
+
+        Assert.True(player.TryPlayAlertSound());
+        Assert.Equal([customMp3Path], playedPaths);
+
+        // Missing MP3 file falls back to null (default system sound)
+        timeProvider.Advance(TimeSpan.FromSeconds(3));
+        configService.Current = configService.Current with
+        {
+            CustomSoundPath = Path.Combine(_tempDir, "does-not-exist.mp3")
+        };
+
+        Assert.True(player.TryPlayAlertSound());
+        Assert.Equal([customMp3Path, null], playedPaths);
+    }
+
+    [Theory]
+    [InlineData(@"C:\sounds\alert.mp3", true)]
+    [InlineData(@"C:\sounds\ALERT.MP3", true)]
+    [InlineData(@"C:\sounds\alert.wav", false)]
+    [InlineData(@"C:\sounds\alert", false)]
+    public void AlertSoundPlayer_IsMp3File_DetectsMp3ExtensionCaseInsensitively(string path, bool expected)
+    {
+        Assert.Equal(expected, AlertSoundPlayer.IsMp3File(path));
+    }
+
+    [Fact]
+    public void SettingsWindow_SoundFileDialogFilter_IncludesWavAndMp3()
+    {
+        Assert.Contains("*.wav", Addor.Settings.SettingsWindow.SoundFileDialogFilter, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("*.mp3", Addor.Settings.SettingsWindow.SoundFileDialogFilter, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public void NotificationDispatcher_RoutesDynamicallyAcrossBannerNativeToastAndSilentWithoutRestart()
     {
         var timeProvider = new FakeTimeProvider(new DateTimeOffset(2026, 12, 7, 18, 0, 0, TimeSpan.Zero));

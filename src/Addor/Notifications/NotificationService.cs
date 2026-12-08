@@ -362,6 +362,149 @@ public sealed class NotificationService : INotificationService
 
     public bool MarkUnread(string mentionId) => SetReadState(mentionId, isRead: false, reason: "MarkedUnread");
 
+    public bool UpdateTriageCategory(string mentionId, NotificationTriageCategory category)
+    {
+        if (string.IsNullOrWhiteSpace(mentionId) || IsDisposed)
+        {
+            return false;
+        }
+
+        var normalizedId = mentionId.Trim();
+        MentionRecord? targetRecord;
+
+        lock (_syncRoot)
+        {
+            if (IsDisposed || !_entriesById.TryGetValue(normalizedId, out targetRecord))
+            {
+                return false;
+            }
+
+            if (targetRecord.State.TriageCategory == category)
+            {
+                return true;
+            }
+
+            var updatedState = targetRecord.State with { TriageCategory = category };
+            SaveUpdatedRecordLocked(targetRecord, updatedState);
+        }
+
+        _uiDispatcher.Invoke(() =>
+        {
+            if (IsDisposed)
+            {
+                return;
+            }
+
+            NotificationStateEntry latestState;
+            lock (_syncRoot)
+            {
+                latestState = targetRecord.State;
+            }
+
+            targetRecord.ViewModel.ApplyState(latestState);
+            MentionStateChanged?.Invoke(this, new MentionStateChangedEventArgs(targetRecord.ViewModel, "TriageUpdated"));
+        });
+
+        return true;
+    }
+
+    public int UpdateTriageCategories(IReadOnlyDictionary<string, NotificationTriageCategory> categoriesById)
+    {
+        ArgumentNullException.ThrowIfNull(categoriesById);
+
+        if (IsDisposed || categoriesById.Count == 0)
+        {
+            return 0;
+        }
+
+        var normalizedUpdates = new Dictionary<string, NotificationTriageCategory>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (id, category) in categoriesById)
+        {
+            if (!string.IsNullOrWhiteSpace(id))
+            {
+                normalizedUpdates[id.Trim()] = category;
+            }
+        }
+
+        if (normalizedUpdates.Count == 0)
+        {
+            return 0;
+        }
+
+        List<MentionRecord> changedRecords;
+
+        lock (_syncRoot)
+        {
+            if (IsDisposed)
+            {
+                return 0;
+            }
+
+            changedRecords = [];
+            var updatedEntries = new List<NotificationStateEntry>(_orderedRecords.Count);
+            foreach (var record in _orderedRecords)
+            {
+                if (normalizedUpdates.TryGetValue(record.State.Id, out var newCategory) &&
+                    record.State.TriageCategory != newCategory)
+                {
+                    var updatedState = record.State with { TriageCategory = newCategory };
+                    updatedEntries.Add(updatedState);
+                    changedRecords.Add(record);
+                }
+                else
+                {
+                    updatedEntries.Add(record.State);
+                }
+            }
+
+            if (changedRecords.Count == 0)
+            {
+                return 0;
+            }
+
+            _stateStore.Save(updatedEntries);
+
+            var changedIndex = 0;
+            for (var i = 0; i < _orderedRecords.Count && changedIndex < changedRecords.Count; i++)
+            {
+                if (ReferenceEquals(_orderedRecords[i], changedRecords[changedIndex]))
+                {
+                    _orderedRecords[i].State = updatedEntries[i];
+                    changedIndex++;
+                }
+            }
+        }
+
+        _uiDispatcher.Invoke(() =>
+        {
+            if (IsDisposed)
+            {
+                return;
+            }
+
+            var latestStates = new List<(MentionNotificationViewModel ViewModel, NotificationStateEntry State)>(changedRecords.Count);
+            lock (_syncRoot)
+            {
+                foreach (var record in changedRecords)
+                {
+                    latestStates.Add((record.ViewModel, record.State));
+                }
+            }
+
+            foreach (var (viewModel, state) in latestStates)
+            {
+                viewModel.ApplyState(state);
+            }
+
+            foreach (var (viewModel, _) in latestStates)
+            {
+                MentionStateChanged?.Invoke(this, new MentionStateChangedEventArgs(viewModel, "TriageUpdated"));
+            }
+        });
+
+        return changedRecords.Count;
+    }
+
     public int MarkAllRead()
     {
         if (IsDisposed)

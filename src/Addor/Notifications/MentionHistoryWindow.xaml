@@ -221,6 +221,26 @@
             </Style.Triggers>
         </Style>
 
+        <Style x:Key="RetriageMentionButtonStyle"
+               TargetType="Button"
+               BasedOn="{StaticResource CardActionButtonStyle}">
+            <Setter Property="Content" Value="Categorize" />
+            <Setter Property="Visibility" Value="Collapsed" />
+            <Style.Triggers>
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding IsUncategorized}" Value="True" />
+                        <Condition Binding="{Binding DataContext.IsCategorizeAvailable, RelativeSource={RelativeSource AncestorType=Window}}" Value="True" />
+                    </MultiDataTrigger.Conditions>
+                    <Setter Property="Visibility" Value="Visible" />
+                </MultiDataTrigger>
+                <DataTrigger Binding="{Binding IsTriaging}" Value="True">
+                    <Setter Property="Content" Value="Categorizing..." />
+                    <Setter Property="IsEnabled" Value="False" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
         <Style x:Key="MentionCardBorderStyle" TargetType="Border">
             <Setter Property="Background" Value="{DynamicResource CardBackgroundBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}" />
@@ -649,6 +669,12 @@
                                                     Visibility="{Binding HasPeekableMessage, Converter={StaticResource BooleanToVisibilityConverter}}"
                                                     Tag="{Binding Id}"
                                                     Click="OnTogglePeekClick" />
+
+                                            <Button x:Name="RetriageMentionButton"
+                                                    Style="{StaticResource RetriageMentionButtonStyle}"
+                                                    Margin="6,0,0,0"
+                                                    Tag="{Binding Id}"
+                                                    Click="OnRetriageMentionClick" />
                                         </StackPanel>
                                     </StackPanel>
                                 </Grid>
