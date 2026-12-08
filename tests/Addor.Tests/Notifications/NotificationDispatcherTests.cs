@@ -1,6 +1,8 @@
-using Addor.Configuration;
+using Addor.Core.Configuration;
 using Addor.Notifications;
+using Addor.Core.Notifications;
 using Addor.Tray;
+using Addor.Core.Tray;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Toolkit.Uwp.Notifications;
 using Xunit;

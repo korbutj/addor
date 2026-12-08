@@ -1,6 +1,9 @@
 using Addor.Infrastructure;
+using Addor.Core.Infrastructure;
 using Addor.Shell;
+using Addor.Core.Shell;
 using Addor.Tray;
+using Addor.Core.Tray;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;

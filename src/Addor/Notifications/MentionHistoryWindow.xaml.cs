@@ -1,3 +1,4 @@
+using Addor.Core.Notifications;
 using System.Globalization;
 using Binding = System.Windows.Data.Binding;
 using Border = System.Windows.Controls.Border;

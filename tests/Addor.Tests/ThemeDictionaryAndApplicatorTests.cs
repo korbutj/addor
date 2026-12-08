@@ -1,12 +1,15 @@
 using System.Windows;
 using System.Windows.Media;
-using Addor.Configuration;
+using Addor.Core.Configuration;
 using Addor.Shell;
+using Addor.Core.Shell;
 using Addor.Themes;
+using Addor.Core.Themes;
 using Addor.Tray;
+using Addor.Core.Tray;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
-using AppThemeMode = Addor.Configuration.ThemeMode;
+using AppThemeMode = Addor.Core.Configuration.ThemeMode;
 using WpfColor = System.Windows.Media.Color;
 
 namespace Addor.Tests;

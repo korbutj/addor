@@ -1,6 +1,8 @@
+using Addor.Core.Tray;
 using System.Drawing;
 using System.Windows.Forms;
 using Addor.Themes;
+using Addor.Core.Themes;
 
 namespace Addor.Tray;
 

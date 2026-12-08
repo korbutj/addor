@@ -77,6 +77,11 @@
     <SolidColorBrush x:Key="TriageBadgeH00manTextBrush" Color="#FDBA74" />
     <SolidColorBrush x:Key="TriageBadgeH00manBorderBrush" Color="#7C2D12" />
 
+    <!-- Participant / Team Tags -->
+    <SolidColorBrush x:Key="TagBadgeBackgroundBrush" Color="#1E293B" />
+    <SolidColorBrush x:Key="TagBadgeTextBrush" Color="#CBD5E1" />
+    <SolidColorBrush x:Key="TagBadgeBorderBrush" Color="#334155" />
+
     <!-- Feedback / Status -->
     <SolidColorBrush x:Key="ErrorTextBrush" Color="#F87171" />
     <SolidColorBrush x:Key="WarningTextBrush" Color="#FBBF24" />

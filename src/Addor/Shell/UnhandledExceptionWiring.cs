@@ -1,3 +1,4 @@
+using Addor.Core.Shell;
 using System.Windows.Threading;
 using Microsoft.Extensions.Logging;
 

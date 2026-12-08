@@ -1,6 +1,9 @@
+using Addor.Core.Tray;
 using System.Windows.Forms;
 using Addor.Notifications;
+using Addor.Core.Notifications;
 using Addor.Themes;
+using Addor.Core.Themes;
 using Microsoft.Extensions.Logging;
 
 namespace Addor.Tray;

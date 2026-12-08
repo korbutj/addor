@@ -1,9 +1,13 @@
-using Addor.Auth;
-using Addor.Configuration;
+using Addor.Core.Auth;
+using Addor.Core.Configuration;
 using Addor.Infrastructure;
+using Addor.Core.Infrastructure;
 using Addor.Settings;
+using Addor.Core.Settings;
 using Addor.Themes;
+using Addor.Core.Themes;
 using Addor.Tray;
+using Addor.Core.Tray;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 

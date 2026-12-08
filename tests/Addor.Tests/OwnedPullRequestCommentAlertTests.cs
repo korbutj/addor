@@ -1,11 +1,12 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http;
-using Addor.Auth;
-using Addor.Configuration;
+using Addor.Core.Auth;
+using Addor.Core.Configuration;
 using Addor.Notifications;
-using Addor.PullRequests;
-using Addor.WorkItems;
+using Addor.Core.Notifications;
+using Addor.Core.PullRequests;
+using Addor.Core.WorkItems;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Toolkit.Uwp.Notifications;
@@ -1210,7 +1211,7 @@ public sealed class OwnedPullRequestCommentAlertTests : IDisposable
         public bool TryOpenUrl(string url) => true;
     }
 
-    private sealed class InlineUiDispatcher : Addor.Tray.IUiThreadDispatcher
+    private sealed class InlineUiDispatcher : Addor.Core.Tray.IUiThreadDispatcher
     {
         public bool CheckAccess() => true;
         public void Invoke(Action action) => action();

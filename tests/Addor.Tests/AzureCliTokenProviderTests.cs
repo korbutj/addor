@@ -1,8 +1,9 @@
 using System.ComponentModel;
 using System.Diagnostics;
-using Addor.Auth;
-using Addor.Configuration;
+using Addor.Core.Auth;
+using Addor.Core.Configuration;
 using Addor.Shell;
+using Addor.Core.Shell;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 

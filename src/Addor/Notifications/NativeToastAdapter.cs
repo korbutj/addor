@@ -1,19 +1,10 @@
+using Addor.Core.Notifications;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Extensions.Logging;
 using Microsoft.Toolkit.Uwp.Notifications;
 
 namespace Addor.Notifications;
-
-/// <summary>
-/// Abstraction for displaying native Windows toast notifications and routing user activations.
-/// </summary>
-public interface INativeToastAdapter : IDisposable
-{
-    void ShowMentions(IEnumerable<MentionNotificationViewModel> mentions);
-
-    bool HandleActivation(string? arguments);
-}
 
 /// <summary>
 /// Displays <see cref="ToastScenario.Reminder"/> Windows toast notifications via

@@ -1,3 +1,4 @@
+using Addor.Core.Notifications;
 using RoutedEventArgs = System.Windows.RoutedEventArgs;
 using SizeChangedEventArgs = System.Windows.SizeChangedEventArgs;
 using Window = System.Windows.Window;

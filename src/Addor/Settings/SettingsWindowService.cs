@@ -1,9 +1,13 @@
-using Addor.Auth;
-using Addor.Configuration;
+using Addor.Core.Settings;
+using Addor.Core.Auth;
+using Addor.Core.Configuration;
 using Addor.Infrastructure;
+using Addor.Core.Infrastructure;
 using Addor.Themes;
+using Addor.Core.Themes;
 using Addor.Tray;
-using Addor.Triage;
+using Addor.Core.Tray;
+using Addor.Core.Triage;
 using Microsoft.Extensions.Logging;
 
 namespace Addor.Settings;

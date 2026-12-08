@@ -1,5 +1,7 @@
+using Addor.Core.Settings;
 using System.IO;
 using Addor.Themes;
+using Addor.Core.Themes;
 using OpenFileDialog = Microsoft.Win32.OpenFileDialog;
 using RoutedEventArgs = System.Windows.RoutedEventArgs;
 using Window = System.Windows.Window;

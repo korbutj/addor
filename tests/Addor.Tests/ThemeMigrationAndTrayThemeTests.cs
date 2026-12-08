@@ -3,16 +3,21 @@ using System.IO;
 using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Forms;
-using Addor.Configuration;
+using Addor.Core.Configuration;
 using Addor.Infrastructure;
+using Addor.Core.Infrastructure;
 using Addor.Settings;
+using Addor.Core.Settings;
 using Addor.Shell;
+using Addor.Core.Shell;
 using Addor.Themes;
+using Addor.Core.Themes;
 using Addor.Tray;
+using Addor.Core.Tray;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
-using AppThemeMode = Addor.Configuration.ThemeMode;
+using AppThemeMode = Addor.Core.Configuration.ThemeMode;
 
 namespace Addor.Tests;
 

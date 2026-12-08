@@ -1,7 +1,9 @@
 using System.Drawing;
 using System.IO;
 using Addor.Infrastructure;
+using Addor.Core.Infrastructure;
 using Addor.Tray;
+using Addor.Core.Tray;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 

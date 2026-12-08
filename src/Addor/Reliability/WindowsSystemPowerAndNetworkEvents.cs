@@ -1,0 +1,146 @@
+using Addor.Core.Reliability;
+using NetworkAvailabilityEventArgs = Addor.Core.Reliability.NetworkAvailabilityEventArgs;
+using System.Net.NetworkInformation;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Win32;
+
+namespace Addor.Reliability;
+
+/// <summary>
+/// Bridges <see cref="SystemEvents.PowerModeChanged"/> and <see cref="NetworkChange.NetworkAvailabilityChanged"/>
+/// into <see cref="ISystemPowerAndNetworkEvents"/> with thread-safe, idempotent disposal.
+/// </summary>
+public sealed class WindowsSystemPowerAndNetworkEvents : ISystemPowerAndNetworkEvents
+{
+    private readonly ILogger<WindowsSystemPowerAndNetworkEvents> _logger;
+    private int _disposed;
+
+    public WindowsSystemPowerAndNetworkEvents(ILogger<WindowsSystemPowerAndNetworkEvents>? logger = null)
+    {
+        _logger = logger ?? NullLogger<WindowsSystemPowerAndNetworkEvents>.Instance;
+
+        try
+        {
+            SystemEvents.PowerModeChanged += OnSystemPowerModeChanged;
+        }
+        catch (PlatformNotSupportedException ex)
+        {
+            _logger.LogDebug(ex, "SystemEvents.PowerModeChanged is not supported on this platform.");
+        }
+        catch (InvalidOperationException ex)
+        {
+            _logger.LogDebug(ex, "Unable to subscribe to SystemEvents.PowerModeChanged.");
+        }
+
+        try
+        {
+            NetworkChange.NetworkAvailabilityChanged += OnSystemNetworkAvailabilityChanged;
+        }
+        catch (PlatformNotSupportedException ex)
+        {
+            _logger.LogDebug(ex, "NetworkChange.NetworkAvailabilityChanged is not supported on this platform.");
+        }
+        catch (InvalidOperationException ex)
+        {
+            _logger.LogDebug(ex, "Unable to subscribe to NetworkChange.NetworkAvailabilityChanged.");
+        }
+    }
+
+    public event EventHandler<SystemPowerModeEventArgs>? PowerModeChanged;
+
+    public event EventHandler<NetworkAvailabilityEventArgs>? NetworkAvailabilityChanged;
+
+    public bool IsNetworkAvailable
+    {
+        get
+        {
+            try
+            {
+                return NetworkInterface.GetIsNetworkAvailable();
+            }
+            catch (PlatformNotSupportedException)
+            {
+                return true;
+            }
+            catch (NetworkInformationException)
+            {
+                return false;
+            }
+        }
+    }
+
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+        {
+            return;
+        }
+
+        try
+        {
+            SystemEvents.PowerModeChanged -= OnSystemPowerModeChanged;
+        }
+        catch (PlatformNotSupportedException)
+        {
+        }
+        catch (InvalidOperationException)
+        {
+        }
+
+        try
+        {
+            NetworkChange.NetworkAvailabilityChanged -= OnSystemNetworkAvailabilityChanged;
+        }
+        catch (PlatformNotSupportedException)
+        {
+        }
+        catch (InvalidOperationException)
+        {
+        }
+    }
+
+    private void OnSystemPowerModeChanged(object sender, PowerModeChangedEventArgs e)
+    {
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            return;
+        }
+
+        var mappedMode = e.Mode switch
+        {
+            PowerModes.Suspend => SystemPowerMode.Suspend,
+            PowerModes.Resume => SystemPowerMode.Resume,
+            PowerModes.StatusChange => SystemPowerMode.StatusChange,
+            _ => SystemPowerMode.StatusChange
+        };
+
+        try
+        {
+            PowerModeChanged?.Invoke(this, new SystemPowerModeEventArgs(mappedMode));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Unhandled exception from PowerModeChanged subscriber.");
+        }
+    }
+
+    private void OnSystemNetworkAvailabilityChanged(
+        object? sender,
+        System.Net.NetworkInformation.NetworkAvailabilityEventArgs e)
+    {
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            return;
+        }
+
+        try
+        {
+            NetworkAvailabilityChanged?.Invoke(this, new NetworkAvailabilityEventArgs(e.IsAvailable));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Unhandled exception from NetworkAvailabilityChanged subscriber.");
+        }
+    }
+}

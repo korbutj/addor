@@ -1,9 +1,10 @@
 using System.Net;
 using System.Net.Http;
 using System.Text;
-using Addor.Auth;
-using Addor.Configuration;
+using Addor.Core.Auth;
+using Addor.Core.Configuration;
 using Addor.Tray;
+using Addor.Core.Tray;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 

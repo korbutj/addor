@@ -4,6 +4,7 @@
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:local="clr-namespace:Addor.Notifications"
+        xmlns:coreNotifications="clr-namespace:Addor.Core.Notifications;assembly=Addor.Core"
         mc:Ignorable="d"
         Title="Mentions"
         Width="400"
@@ -363,11 +364,11 @@
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderBrush" Value="Transparent" />
             <Style.Triggers>
-                <DataTrigger Binding="{Binding TriageCategory}" Value="{x:Static local:NotificationTriageCategory.Ai}">
+                <DataTrigger Binding="{Binding TriageCategory}" Value="{x:Static coreNotifications:NotificationTriageCategory.Ai}">
                     <Setter Property="Background" Value="{DynamicResource TriageBadgeAiBackgroundBrush}" />
                     <Setter Property="BorderBrush" Value="{DynamicResource TriageBadgeAiBorderBrush}" />
                 </DataTrigger>
-                <DataTrigger Binding="{Binding TriageCategory}" Value="{x:Static local:NotificationTriageCategory.H00man}">
+                <DataTrigger Binding="{Binding TriageCategory}" Value="{x:Static coreNotifications:NotificationTriageCategory.H00man}">
                     <Setter Property="Background" Value="{DynamicResource TriageBadgeH00manBackgroundBrush}" />
                     <Setter Property="BorderBrush" Value="{DynamicResource TriageBadgeH00manBorderBrush}" />
                 </DataTrigger>
@@ -379,10 +380,10 @@
             <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}" />
             <Style.Triggers>
-                <DataTrigger Binding="{Binding TriageCategory}" Value="{x:Static local:NotificationTriageCategory.Ai}">
+                <DataTrigger Binding="{Binding TriageCategory}" Value="{x:Static coreNotifications:NotificationTriageCategory.Ai}">
                     <Setter Property="Foreground" Value="{DynamicResource TriageBadgeAiTextBrush}" />
                 </DataTrigger>
-                <DataTrigger Binding="{Binding TriageCategory}" Value="{x:Static local:NotificationTriageCategory.H00man}">
+                <DataTrigger Binding="{Binding TriageCategory}" Value="{x:Static coreNotifications:NotificationTriageCategory.H00man}">
                     <Setter Property="Foreground" Value="{DynamicResource TriageBadgeH00manTextBrush}" />
                 </DataTrigger>
             </Style.Triggers>
@@ -513,7 +514,7 @@
 
                 <ItemsControl ItemsSource="{Binding FilteredMentions}">
                     <ItemsControl.ItemTemplate>
-                        <DataTemplate DataType="{x:Type local:MentionNotificationViewModel}">
+                        <DataTemplate DataType="{x:Type coreNotifications:MentionNotificationViewModel}">
                             <Border Style="{StaticResource MentionCardBorderStyle}"
                                     MouseLeftButtonUp="OnMentionCardClick">
                                 <Grid>
@@ -596,6 +597,32 @@
                                                    FontWeight="Medium"
                                                    Foreground="{DynamicResource BodyTextBrush}"
                                                    Margin="0,0,0,2" />
+
+                                        <!-- Connected People & Team Tags -->
+                                        <ItemsControl ItemsSource="{Binding Tags}"
+                                                      Visibility="{Binding HasTags, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                                      Margin="0,2,0,3">
+                                            <ItemsControl.ItemsPanel>
+                                                <ItemsPanelTemplate>
+                                                    <WrapPanel Orientation="Horizontal" />
+                                                </ItemsPanelTemplate>
+                                            </ItemsControl.ItemsPanel>
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Border Background="{DynamicResource TagBadgeBackgroundBrush}"
+                                                            BorderBrush="{DynamicResource TagBadgeBorderBrush}"
+                                                            BorderThickness="1"
+                                                            CornerRadius="4"
+                                                            Padding="6,1.5"
+                                                            Margin="0,0,4,4">
+                                                        <TextBlock Text="{Binding}"
+                                                                   FontSize="10.5"
+                                                                   FontWeight="Medium"
+                                                                   Foreground="{DynamicResource TagBadgeTextBrush}" />
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
 
                                         <!-- 2-line Snippet Preview -->
                                         <TextBlock Text="{Binding Snippet}"

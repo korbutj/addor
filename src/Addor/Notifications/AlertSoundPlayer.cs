@@ -1,20 +1,9 @@
+using Addor.Core.Notifications;
 using System.IO;
-using Addor.Configuration;
+using Addor.Core.Configuration;
 using Microsoft.Extensions.Logging;
 
 namespace Addor.Notifications;
-
-/// <summary>
-/// Plays optional alert audio for incoming mention notifications with burst throttling.
-/// </summary>
-public interface IAlertSoundPlayer
-{
-    /// <summary>
-    /// Attempts to play the configured alert sound if enabled and outside the throttle cooldown window.
-    /// </summary>
-    /// <returns><see langword="true"/> if an alert sound was played; otherwise <see langword="false"/>.</returns>
-    bool TryPlayAlertSound();
-}
 
 /// <summary>
 /// Plays either a configured custom <c>.wav</c> or <c>.mp3</c> sound or the Windows system exclamation sound,

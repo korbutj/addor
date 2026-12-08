@@ -1,10 +1,12 @@
 using System.Collections.Concurrent;
-using Addor.Configuration;
+using Addor.Core.Configuration;
 using Addor.Notifications;
-using Addor.PullRequests;
+using Addor.Core.Notifications;
+using Addor.Core.PullRequests;
 using Addor.Tray;
-using Addor.Triage;
-using Addor.WorkItems;
+using Addor.Core.Tray;
+using Addor.Core.Triage;
+using Addor.Core.WorkItems;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 

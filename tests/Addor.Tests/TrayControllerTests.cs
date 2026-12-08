@@ -1,5 +1,6 @@
 using System.Windows.Forms;
 using Addor.Tray;
+using Addor.Core.Tray;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 

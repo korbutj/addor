@@ -1,36 +1,10 @@
+using Addor.Core.Notifications;
 using Addor.Tray;
-using Addor.Triage;
+using Addor.Core.Tray;
+using Addor.Core.Triage;
 using Microsoft.Extensions.Logging;
 
 namespace Addor.Notifications;
-
-/// <summary>
-/// Abstraction over the WPF mention history window for testability.
-/// </summary>
-public interface IMentionHistoryWindowHandle
-{
-    event EventHandler? Closed;
-
-    void SetBounds(PopoverBounds bounds);
-
-    void ShowAndActivate();
-
-    void Close();
-}
-
-/// <summary>
-/// Controls the tray-anchored mention history popover lifecycle.
-/// </summary>
-public interface IMentionHistoryPopoverService : IDisposable
-{
-    bool IsOpen { get; }
-
-    void Toggle();
-
-    void Show();
-
-    void Hide();
-}
 
 /// <summary>
 /// WPF implementation of <see cref="IMentionHistoryWindowHandle"/> wrapping <see cref="MentionHistoryWindow"/>.

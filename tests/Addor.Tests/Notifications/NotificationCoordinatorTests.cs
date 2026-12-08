@@ -1,9 +1,12 @@
 using System.IO;
 using Addor.Notifications;
-using Addor.PullRequests;
+using Addor.Core.Notifications;
+using Addor.Core.PullRequests;
 using Addor.Shell;
+using Addor.Core.Shell;
 using Addor.Tray;
-using Addor.WorkItems;
+using Addor.Core.Tray;
+using Addor.Core.WorkItems;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;

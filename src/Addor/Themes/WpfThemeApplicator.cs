@@ -1,7 +1,9 @@
+using Addor.Core.Themes;
 using System.IO.Packaging;
 using System.Runtime.CompilerServices;
 using System.Windows;
 using Addor.Tray;
+using Addor.Core.Tray;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 

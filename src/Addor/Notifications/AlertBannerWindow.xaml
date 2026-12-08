@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-        xmlns:notifications="clr-namespace:Addor.Notifications"
+        xmlns:notifications="clr-namespace:Addor.Core.Notifications;assembly=Addor.Core"
         mc:Ignorable="d"
         Title="Addor Alert"
         Width="380"
@@ -290,6 +290,32 @@
                             ToolTip="Show or hide full comment"
                             Click="OnPeekClick" />
                 </Grid>
+
+                <!-- Connected People & Team Tags -->
+                <ItemsControl ItemsSource="{Binding Tags}"
+                              Visibility="{Binding HasTags, Converter={StaticResource BooleanToVisibilityConverter}}"
+                              Margin="0,0,0,4">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <WrapPanel Orientation="Horizontal" />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border Background="{DynamicResource TagBadgeBackgroundBrush}"
+                                    BorderBrush="{DynamicResource TagBadgeBorderBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="4"
+                                    Padding="6,1.5"
+                                    Margin="0,0,4,4">
+                                <TextBlock Text="{Binding}"
+                                           FontSize="10.5"
+                                           FontWeight="Medium"
+                                           Foreground="{DynamicResource TagBadgeTextBrush}" />
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
 
                 <!-- Comment Preview (max 3 lines) -->
                 <TextBlock Text="{Binding PreviewText}"

@@ -1,6 +1,8 @@
-using Addor.Configuration;
+using Addor.Core.Configuration;
 using Addor.Shell;
+using Addor.Core.Shell;
 using Addor.Themes;
+using Addor.Core.Themes;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
