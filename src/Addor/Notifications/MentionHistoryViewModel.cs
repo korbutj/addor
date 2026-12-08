@@ -11,7 +11,9 @@ namespace Addor.Notifications;
 public enum MentionHistoryFilter
 {
     All,
-    Unread
+    Unread,
+    Ai,
+    H00man
 }
 
 /// <summary>
@@ -24,6 +26,8 @@ public sealed class MentionHistoryViewModel : INotifyPropertyChanged, IDisposabl
     private MentionHistoryFilter _selectedFilter = MentionHistoryFilter.All;
     private int _lastUnreadCount;
     private int _lastTotalCount;
+    private int _lastAiCount;
+    private int _lastH00manCount;
     private bool _lastIsEmpty;
     private bool _disposed;
 
@@ -39,6 +43,8 @@ public sealed class MentionHistoryViewModel : INotifyPropertyChanged, IDisposabl
 
         _lastUnreadCount = _notificationService.UnreadCount;
         _lastTotalCount = _notificationService.Mentions.Count;
+        _lastAiCount = AiCount;
+        _lastH00manCount = H00manCount;
         RefreshFilteredMentions(notifyEmptyChanged: false);
         _lastIsEmpty = FilteredMentions.Count == 0;
     }
@@ -59,6 +65,8 @@ public sealed class MentionHistoryViewModel : INotifyPropertyChanged, IDisposabl
             OnPropertyChanged(nameof(SelectedFilter));
             OnPropertyChanged(nameof(IsAllFilterSelected));
             OnPropertyChanged(nameof(IsUnreadFilterSelected));
+            OnPropertyChanged(nameof(IsAiFilterSelected));
+            OnPropertyChanged(nameof(IsH00manFilterSelected));
             OnPropertyChanged(nameof(EmptyStateTitle));
             OnPropertyChanged(nameof(EmptyStateMessage));
             // Collapse any expanded peeks on items that leave FilteredMentions while preserving visible ones.
@@ -70,9 +78,17 @@ public sealed class MentionHistoryViewModel : INotifyPropertyChanged, IDisposabl
 
     public bool IsUnreadFilterSelected => _selectedFilter == MentionHistoryFilter.Unread;
 
+    public bool IsAiFilterSelected => _selectedFilter == MentionHistoryFilter.Ai;
+
+    public bool IsH00manFilterSelected => _selectedFilter == MentionHistoryFilter.H00man;
+
     public int TotalCount => _notificationService.Mentions.Count;
 
     public int UnreadCount => _notificationService.UnreadCount;
+
+    public int AiCount => _notificationService.Mentions.Count(m => m.TriageCategory == NotificationTriageCategory.Ai);
+
+    public int H00manCount => _notificationService.Mentions.Count(m => m.TriageCategory == NotificationTriageCategory.H00man);
 
     public bool HasUnread => UnreadCount > 0;
 
@@ -82,13 +98,21 @@ public sealed class MentionHistoryViewModel : INotifyPropertyChanged, IDisposabl
 
     public bool IsEmpty => FilteredMentions.Count == 0;
 
-    public string EmptyStateTitle => _selectedFilter == MentionHistoryFilter.Unread
-        ? "All caught up!"
-        : "No mentions yet";
+    public string EmptyStateTitle => _selectedFilter switch
+    {
+        MentionHistoryFilter.Unread => "All caught up!",
+        MentionHistoryFilter.Ai => "No AI mentions",
+        MentionHistoryFilter.H00man => "No H00man mentions",
+        _ => "No mentions yet"
+    };
 
-    public string EmptyStateMessage => _selectedFilter == MentionHistoryFilter.Unread
-        ? "No unread mentions."
-        : "Work item and pull request mentions will appear here.";
+    public string EmptyStateMessage => _selectedFilter switch
+    {
+        MentionHistoryFilter.Unread => "No unread mentions.",
+        MentionHistoryFilter.Ai => "No mentions triaged as AI.",
+        MentionHistoryFilter.H00man => "No mentions triaged as H00man.",
+        _ => "Work item and pull request mentions will appear here."
+    };
 
     public void SetFilter(MentionHistoryFilter filter)
     {
@@ -220,13 +244,31 @@ public sealed class MentionHistoryViewModel : INotifyPropertyChanged, IDisposabl
                 OnPropertyChanged(nameof(HasUnread));
             }
         }
+
+        var currentAi = AiCount;
+        if (_lastAiCount != currentAi)
+        {
+            _lastAiCount = currentAi;
+            OnPropertyChanged(nameof(AiCount));
+        }
+
+        var currentH00man = H00manCount;
+        if (_lastH00manCount != currentH00man)
+        {
+            _lastH00manCount = currentH00man;
+            OnPropertyChanged(nameof(H00manCount));
+        }
     }
 
     private void RefreshFilteredMentions(bool notifyEmptyChanged = true)
     {
-        var desired = _selectedFilter == MentionHistoryFilter.All
-            ? _notificationService.Mentions.ToList()
-            : _notificationService.Mentions.Where(m => m.IsUnread).ToList();
+        var desired = _selectedFilter switch
+        {
+            MentionHistoryFilter.Unread => _notificationService.Mentions.Where(m => m.IsUnread).ToList(),
+            MentionHistoryFilter.Ai => _notificationService.Mentions.Where(m => m.TriageCategory == NotificationTriageCategory.Ai).ToList(),
+            MentionHistoryFilter.H00man => _notificationService.Mentions.Where(m => m.TriageCategory == NotificationTriageCategory.H00man).ToList(),
+            _ => _notificationService.Mentions.ToList()
+        };
 
         var desiredSet = new HashSet<MentionNotificationViewModel>(desired);
 

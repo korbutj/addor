@@ -16,6 +16,16 @@ public enum NotificationSourceKind
 }
 
 /// <summary>
+/// Categorizes a notification's triage origin (e.g., AI-related or H00man-related).
+/// </summary>
+public enum NotificationTriageCategory
+{
+    Unknown,
+    Ai,
+    H00man
+}
+
+/// <summary>
 /// Normalized notification payload produced by polling services before read/snooze state is attached.
 /// </summary>
 public sealed record MentionNotification
@@ -23,6 +33,8 @@ public sealed record MentionNotification
     public required string Id { get; init; }
 
     public required NotificationSourceKind SourceKind { get; init; }
+
+    public NotificationTriageCategory TriageCategory { get; init; } = NotificationTriageCategory.Unknown;
 
     public required int ItemId { get; init; }
 

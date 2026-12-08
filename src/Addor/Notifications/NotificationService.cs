@@ -188,6 +188,7 @@ public sealed class NotificationService : INotificationService
                 {
                     Id = item.Id,
                     SourceKind = item.SourceKind,
+                    TriageCategory = item.TriageCategory,
                     ItemId = item.ItemId,
                     SourceLabel = item.SourceLabel,
                     Title = item.Title,

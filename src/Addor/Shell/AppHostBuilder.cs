@@ -9,6 +9,7 @@ using Addor.Reliability;
 using Addor.Settings;
 using Addor.Themes;
 using Addor.Tray;
+using Addor.Triage;
 using Addor.WorkItems;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -158,7 +159,30 @@ public static class AppHostBuilder
                 services.AddSingleton<ISystemPowerAndNetworkEvents, WindowsSystemPowerAndNetworkEvents>();
                 services.AddSingleton<PowerAndNetworkRecoveryService>();
                 services.AddHostedService(sp => sp.GetRequiredService<PowerAndNetworkRecoveryService>());
-                services.AddSingleton<NotificationCoordinator>();
+                services.AddSingleton<INotificationTriageClassifier>(sp =>
+                {
+                    var triageHttpClient = new HttpClient(new SocketsHttpHandler
+                    {
+                        PooledConnectionLifetime = TimeSpan.FromMinutes(2),
+                        AllowAutoRedirect = false
+                    })
+                    {
+                        Timeout = Timeout.InfiniteTimeSpan
+                    };
+
+                    return new OpenAiCompatibleTriageClassifier(
+                        triageHttpClient,
+                        sp.GetRequiredService<ILogger<OpenAiCompatibleTriageClassifier>>());
+                });
+                services.AddSingleton(sp => new NotificationCoordinator(
+                    sp.GetRequiredService<INotificationService>(),
+                    sp.GetRequiredService<INotificationDispatcher>(),
+                    sp.GetRequiredService<ITrayController>(),
+                    sp.GetRequiredService<IWorkItemMentionPoller>(),
+                    sp.GetRequiredService<IPullRequestPollingService>(),
+                    sp.GetRequiredService<ILogger<NotificationCoordinator>>(),
+                    sp.GetRequiredService<IConfigService>(),
+                    sp.GetRequiredService<INotificationTriageClassifier>()));
                 services.AddHostedService(sp => sp.GetRequiredService<NotificationCoordinator>());
                 services.AddSingleton<ISettingsWindowService>(sp => new SettingsWindowService(
                     sp.GetRequiredService<IConfigService>(),
@@ -167,7 +191,8 @@ public static class AppHostBuilder
                     sp.GetRequiredService<ILogger<SettingsWindowService>>(),
                     sp.GetService<ILoggerFactory>(),
                     tenantService: sp.GetRequiredService<IAzureTenantService>(),
-                    themeService: sp.GetRequiredService<IThemeService>()));
+                    themeService: sp.GetRequiredService<IThemeService>(),
+                    triageClassifier: sp.GetRequiredService<INotificationTriageClassifier>()));
                 services.AddSingleton<IAppLifecycle, AppLifecycle>();
                 services.AddSingleton<IConfigService>(sp =>
                 {

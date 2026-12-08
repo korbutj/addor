@@ -18,6 +18,7 @@ public sealed class MentionNotificationViewModel : INotifyPropertyChanged
     private MentionNotificationViewModel(
         string id,
         NotificationSourceKind sourceKind,
+        NotificationTriageCategory triageCategory,
         int itemId,
         string sourceLabel,
         string title,
@@ -36,6 +37,7 @@ public sealed class MentionNotificationViewModel : INotifyPropertyChanged
     {
         Id = id;
         SourceKind = sourceKind;
+        TriageCategory = triageCategory;
         ItemId = itemId;
         SourceLabel = sourceLabel;
         Title = title;
@@ -59,6 +61,8 @@ public sealed class MentionNotificationViewModel : INotifyPropertyChanged
     public string Id { get; }
 
     public NotificationSourceKind SourceKind { get; }
+
+    public NotificationTriageCategory TriageCategory { get; }
 
     public int ItemId { get; }
 
@@ -146,6 +150,15 @@ public sealed class MentionNotificationViewModel : INotifyPropertyChanged
         _ => "Notification"
     };
 
+    public bool HasTriageCategory => TriageCategory != NotificationTriageCategory.Unknown;
+
+    public string TriageBadgeText => TriageCategory switch
+    {
+        NotificationTriageCategory.Ai => "AI",
+        NotificationTriageCategory.H00man => "H00man",
+        _ => string.Empty
+    };
+
     public string ItemReference => SourceKind is NotificationSourceKind.WorkItem or NotificationSourceKind.WorkItemAssignment
         ? $"#{ItemId}"
         : $"PR #{ItemId}";
@@ -160,6 +173,7 @@ public sealed class MentionNotificationViewModel : INotifyPropertyChanged
         return new MentionNotificationViewModel(
             entry.Id,
             entry.SourceKind,
+            entry.TriageCategory,
             entry.ItemId,
             entry.SourceLabel,
             entry.Title,
@@ -184,6 +198,7 @@ public sealed class MentionNotificationViewModel : INotifyPropertyChanged
     {
         Id = Id,
         SourceKind = SourceKind,
+        TriageCategory = TriageCategory,
         ItemId = ItemId,
         SourceLabel = SourceLabel,
         Title = Title,

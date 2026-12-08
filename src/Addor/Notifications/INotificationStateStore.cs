@@ -9,6 +9,8 @@ public sealed record NotificationStateEntry
 
     public required NotificationSourceKind SourceKind { get; init; }
 
+    public NotificationTriageCategory TriageCategory { get; init; } = NotificationTriageCategory.Unknown;
+
     public required int ItemId { get; init; }
 
     public required string SourceLabel { get; init; }

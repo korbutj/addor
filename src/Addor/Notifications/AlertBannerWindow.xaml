@@ -62,6 +62,40 @@
             </Style.Triggers>
         </Style>
 
+        <Style x:Key="TriageBadgeBorderStyle" TargetType="Border">
+            <Setter Property="CornerRadius" Value="4" />
+            <Setter Property="Padding" Value="6,1.5" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Margin" Value="6,0,0,0" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding TriageCategory}" Value="{x:Static notifications:NotificationTriageCategory.Ai}">
+                    <Setter Property="Background" Value="{DynamicResource TriageBadgeAiBackgroundBrush}" />
+                    <Setter Property="BorderBrush" Value="{DynamicResource TriageBadgeAiBorderBrush}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding TriageCategory}" Value="{x:Static notifications:NotificationTriageCategory.H00man}">
+                    <Setter Property="Background" Value="{DynamicResource TriageBadgeH00manBackgroundBrush}" />
+                    <Setter Property="BorderBrush" Value="{DynamicResource TriageBadgeH00manBorderBrush}" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="TriageBadgeTextStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="10.5" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding TriageCategory}" Value="{x:Static notifications:NotificationTriageCategory.Ai}">
+                    <Setter Property="Foreground" Value="{DynamicResource TriageBadgeAiTextBrush}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding TriageCategory}" Value="{x:Static notifications:NotificationTriageCategory.H00man}">
+                    <Setter Property="Foreground" Value="{DynamicResource TriageBadgeH00manTextBrush}" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
         <Style x:Key="PreviewTextStyle" TargetType="TextBlock">
             <Setter Property="Visibility" Value="Visible" />
             <Style.Triggers>
@@ -175,6 +209,12 @@
                                        FontSize="11"
                                        FontWeight="SemiBold"
                                        Foreground="{DynamicResource InverseTextBrush}" />
+                        </Border>
+
+                        <Border Style="{StaticResource TriageBadgeBorderStyle}"
+                                Visibility="{Binding HasTriageCategory, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <TextBlock Text="{Binding TriageBadgeText}"
+                                       Style="{StaticResource TriageBadgeTextStyle}" />
                         </Border>
 
                         <TextBlock Text="{Binding ItemReference}"

@@ -1,5 +1,7 @@
+using Addor.Configuration;
 using Addor.PullRequests;
 using Addor.Tray;
+using Addor.Triage;
 using Addor.WorkItems;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -12,13 +14,19 @@ namespace Addor.Notifications;
 /// </summary>
 public sealed class NotificationCoordinator : IHostedService, IDisposable
 {
+    public const int DefaultMaxTriageConcurrency = 3;
+
     private readonly INotificationService _notificationService;
     private readonly INotificationDispatcher _dispatcher;
     private readonly ITrayController _trayController;
     private readonly IWorkItemMentionPoller _workItemPoller;
     private readonly IPullRequestPollingService _pullRequestPoller;
     private readonly ILogger<NotificationCoordinator>? _logger;
+    private readonly IConfigService? _configService;
+    private readonly INotificationTriageClassifier? _triageClassifier;
+    private readonly SemaphoreSlim _triageConcurrencyLimiter;
 
+    private CancellationTokenSource? _shutdownCts;
     private bool _started;
     private int _disposed;
 
@@ -28,14 +36,22 @@ public sealed class NotificationCoordinator : IHostedService, IDisposable
         ITrayController trayController,
         IWorkItemMentionPoller workItemPoller,
         IPullRequestPollingService pullRequestPoller,
-        ILogger<NotificationCoordinator>? logger = null)
+        ILogger<NotificationCoordinator>? logger = null,
+        IConfigService? configService = null,
+        INotificationTriageClassifier? triageClassifier = null,
+        int maxTriageConcurrency = DefaultMaxTriageConcurrency)
     {
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxTriageConcurrency, 1);
+
         _notificationService = notificationService ?? throw new ArgumentNullException(nameof(notificationService));
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
         _trayController = trayController ?? throw new ArgumentNullException(nameof(trayController));
         _workItemPoller = workItemPoller ?? throw new ArgumentNullException(nameof(workItemPoller));
         _pullRequestPoller = pullRequestPoller ?? throw new ArgumentNullException(nameof(pullRequestPoller));
         _logger = logger;
+        _configService = configService;
+        _triageClassifier = triageClassifier;
+        _triageConcurrencyLimiter = new SemaphoreSlim(maxTriageConcurrency, maxTriageConcurrency);
     }
 
     public Task StartAsync(CancellationToken cancellationToken)
@@ -43,6 +59,13 @@ public sealed class NotificationCoordinator : IHostedService, IDisposable
         if (Volatile.Read(ref _disposed) == 1 || _started)
         {
             return Task.CompletedTask;
+        }
+
+        var nextShutdownCts = new CancellationTokenSource();
+        var previousShutdownCts = Interlocked.Exchange(ref _shutdownCts, nextShutdownCts);
+        if (previousShutdownCts is not null)
+        {
+            CancelAndDisposeShutdownCts(previousShutdownCts);
         }
 
         _notificationService.Load();
@@ -65,6 +88,7 @@ public sealed class NotificationCoordinator : IHostedService, IDisposable
 
     public Task StopAsync(CancellationToken cancellationToken)
     {
+        CancelShutdown();
         Unsubscribe();
         return Task.CompletedTask;
     }
@@ -77,6 +101,46 @@ public sealed class NotificationCoordinator : IHostedService, IDisposable
         }
 
         Unsubscribe();
+
+        var shutdownCts = Interlocked.Exchange(ref _shutdownCts, null);
+        if (shutdownCts is not null)
+        {
+            CancelAndDisposeShutdownCts(shutdownCts);
+        }
+
+        _triageConcurrencyLimiter.Dispose();
+    }
+
+    private void CancelShutdown()
+    {
+        var shutdownCts = Volatile.Read(ref _shutdownCts);
+        if (shutdownCts is null)
+        {
+            return;
+        }
+
+        try
+        {
+            shutdownCts.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+    }
+
+    private static void CancelAndDisposeShutdownCts(CancellationTokenSource shutdownCts)
+    {
+        try
+        {
+            shutdownCts.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+        finally
+        {
+            shutdownCts.Dispose();
+        }
     }
 
     private void Unsubscribe()
@@ -106,7 +170,7 @@ public sealed class NotificationCoordinator : IHostedService, IDisposable
             .Select(MentionNotification.FromWorkItemMention)
             .ToArray();
 
-        _notificationService.AddMentions(notifications);
+        ProcessIncomingNotifications(notifications);
     }
 
     private void OnWorkItemAssignmentAlertsDetected(object? sender, WorkItemAssignmentAlertsDetectedEventArgs e)
@@ -120,7 +184,7 @@ public sealed class NotificationCoordinator : IHostedService, IDisposable
             .Select(MentionNotification.FromWorkItemAssignmentAlert)
             .ToArray();
 
-        _notificationService.AddMentions(notifications);
+        ProcessIncomingNotifications(notifications);
     }
 
     private void OnPullRequestMentionsDetected(object? sender, PullRequestMentionsDetectedEventArgs e)
@@ -134,7 +198,7 @@ public sealed class NotificationCoordinator : IHostedService, IDisposable
             .Select(MentionNotification.FromPullRequestMention)
             .ToArray();
 
-        _notificationService.AddMentions(notifications);
+        ProcessIncomingNotifications(notifications);
     }
 
     private void OnPullRequestReviewerAlertsDetected(object? sender, PullRequestReviewerAlertsDetectedEventArgs e)
@@ -148,7 +212,7 @@ public sealed class NotificationCoordinator : IHostedService, IDisposable
             .Select(MentionNotification.FromPullRequestReviewerAlert)
             .ToArray();
 
-        _notificationService.AddMentions(notifications);
+        ProcessIncomingNotifications(notifications);
     }
 
     private void OnOwnedPrCommentAlertsDetected(object? sender, PullRequestOwnedCommentAlertsDetectedEventArgs e)
@@ -162,7 +226,169 @@ public sealed class NotificationCoordinator : IHostedService, IDisposable
             .Select(MentionNotification.FromOwnedPullRequestCommentAlert)
             .ToArray();
 
-        _notificationService.AddMentions(notifications);
+        ProcessIncomingNotifications(notifications);
+    }
+
+    private void ProcessIncomingNotifications(MentionNotification[] notifications)
+    {
+        if (notifications.Length == 0)
+        {
+            return;
+        }
+
+        if (_configService is null || _triageClassifier is null || !_configService.Current.TriageEnabled)
+        {
+            _notificationService.AddMentions(notifications);
+            return;
+        }
+
+        if (Volatile.Read(ref _disposed) == 1)
+        {
+            return;
+        }
+
+        var config = _configService.Current;
+        var shutdownToken = Volatile.Read(ref _shutdownCts)?.Token ?? CancellationToken.None;
+        if (shutdownToken.IsCancellationRequested)
+        {
+            return;
+        }
+
+        _ = ClassifyAndDispatchBatchAsync(notifications, config, shutdownToken);
+    }
+
+    private async Task ClassifyAndDispatchBatchAsync(
+        MentionNotification[] notifications,
+        AppConfig config,
+        CancellationToken shutdownToken)
+    {
+        var fallbackCategory = config.TriageFallbackCategory;
+
+        try
+        {
+            var clampedTimeoutSeconds = Math.Clamp(
+                config.TriageTimeoutSeconds,
+                AppConfig.MinTriageTimeoutSeconds,
+                AppConfig.MaxTriageTimeoutSeconds);
+            var settings = new TriageEndpointSettings(
+                config.TriageEndpointUrl,
+                config.TriageModelName,
+                TimeSpan.FromSeconds(clampedTimeoutSeconds),
+                fallbackCategory);
+
+            var classificationTasks = notifications.Select(notification =>
+                ClassifyNotificationAsync(notification, settings, shutdownToken));
+            var classifiedNotifications = await Task.WhenAll(classificationTasks).ConfigureAwait(false);
+
+            if (shutdownToken.IsCancellationRequested || Volatile.Read(ref _disposed) == 1)
+            {
+                return;
+            }
+
+            _notificationService.AddMentions(classifiedNotifications);
+        }
+        catch (OperationCanceledException) when (shutdownToken.IsCancellationRequested)
+        {
+        }
+        catch (ObjectDisposedException) when (shutdownToken.IsCancellationRequested || Volatile.Read(ref _disposed) == 1)
+        {
+        }
+        catch (Exception ex)
+        {
+            if (shutdownToken.IsCancellationRequested || Volatile.Read(ref _disposed) == 1)
+            {
+                return;
+            }
+
+            _logger?.LogWarning(
+                ex,
+                "Unexpected failure during pre-dispatch triage batch for {Count} notification(s); falling back to {FallbackCategory}.",
+                notifications.Length,
+                fallbackCategory);
+
+            var fallbackNotifications = notifications
+                .Select(notification => notification with { TriageCategory = fallbackCategory })
+                .ToArray();
+
+            try
+            {
+                _notificationService.AddMentions(fallbackNotifications);
+            }
+            catch (Exception dispatchEx)
+            {
+                _logger?.LogError(
+                    dispatchEx,
+                    "Failed to dispatch {Count} fallback notification(s) after triage failure.",
+                    fallbackNotifications.Length);
+            }
+        }
+    }
+
+    private async Task<MentionNotification> ClassifyNotificationAsync(
+        MentionNotification notification,
+        TriageEndpointSettings settings,
+        CancellationToken shutdownToken)
+    {
+        var semaphoreAcquired = false;
+
+        try
+        {
+            await _triageConcurrencyLimiter.WaitAsync(shutdownToken).ConfigureAwait(false);
+            semaphoreAcquired = true;
+
+            shutdownToken.ThrowIfCancellationRequested();
+
+            using var itemTimeoutCts = CancellationTokenSource.CreateLinkedTokenSource(shutdownToken);
+            itemTimeoutCts.CancelAfter(settings.Timeout);
+
+            var category = await _triageClassifier!
+                .ClassifyAsync(notification, settings, itemTimeoutCts.Token)
+                .ConfigureAwait(false);
+
+            return notification with { TriageCategory = category };
+        }
+        catch (OperationCanceledException) when (shutdownToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (ObjectDisposedException) when (shutdownToken.IsCancellationRequested || Volatile.Read(ref _disposed) == 1)
+        {
+            throw new OperationCanceledException(shutdownToken);
+        }
+        catch (OperationCanceledException ex)
+        {
+            _logger?.LogWarning(
+                ex,
+                "Triage classification timed out after {TimeoutSeconds}s for notification {NotificationId}; falling back to {FallbackCategory}.",
+                settings.Timeout.TotalSeconds,
+                notification.Id,
+                settings.FallbackCategory);
+
+            return notification with { TriageCategory = settings.FallbackCategory };
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogWarning(
+                ex,
+                "Triage classification failed for notification {NotificationId}; falling back to {FallbackCategory}.",
+                notification.Id,
+                settings.FallbackCategory);
+
+            return notification with { TriageCategory = settings.FallbackCategory };
+        }
+        finally
+        {
+            if (semaphoreAcquired)
+            {
+                try
+                {
+                    _triageConcurrencyLimiter.Release();
+                }
+                catch (ObjectDisposedException)
+                {
+                }
+            }
+        }
     }
 
     private void OnNotificationRaised(object? sender, NotificationRaisedEventArgs e)

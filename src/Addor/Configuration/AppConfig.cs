@@ -1,3 +1,5 @@
+using Addor.Notifications;
+
 namespace Addor.Configuration;
 
 /// <summary>
@@ -8,6 +10,11 @@ public sealed record AppConfig
     public const int MinPollIntervalSeconds = 15;
     public const int MaxPollIntervalSeconds = 3600;
     public const int DefaultPollIntervalSeconds = 60;
+    public const string DefaultTriageEndpointUrl = "http://localhost:11434/v1";
+    public const string DefaultTriageModelName = "qwen2.5:7b";
+    public const int MinTriageTimeoutSeconds = 2;
+    public const int MaxTriageTimeoutSeconds = 60;
+    public const int DefaultTriageTimeoutSeconds = 8;
 
     public string OrganizationUrl { get; init; } = string.Empty;
 
@@ -36,6 +43,16 @@ public sealed record AppConfig
     public bool AlertOnWorkItemReassignedAway { get; init; } = true;
 
     public ThemeMode ThemeMode { get; init; } = ThemeMode.System;
+
+    public bool TriageEnabled { get; init; } = false;
+
+    public string TriageEndpointUrl { get; init; } = DefaultTriageEndpointUrl;
+
+    public string TriageModelName { get; init; } = DefaultTriageModelName;
+
+    public int TriageTimeoutSeconds { get; init; } = DefaultTriageTimeoutSeconds;
+
+    public NotificationTriageCategory TriageFallbackCategory { get; init; } = NotificationTriageCategory.H00man;
 
     /// <summary>
     /// Creates a new <see cref="AppConfig"/> instance populated with default values.
@@ -67,7 +84,12 @@ public sealed record AppConfig
             && AlertOnOwnedPrComments == other.AlertOnOwnedPrComments
             && AlertOnWorkItemAssignedToMe == other.AlertOnWorkItemAssignedToMe
             && AlertOnWorkItemReassignedAway == other.AlertOnWorkItemReassignedAway
-            && ThemeMode == other.ThemeMode;
+            && ThemeMode == other.ThemeMode
+            && TriageEnabled == other.TriageEnabled
+            && string.Equals(TriageEndpointUrl, other.TriageEndpointUrl, StringComparison.Ordinal)
+            && string.Equals(TriageModelName, other.TriageModelName, StringComparison.Ordinal)
+            && TriageTimeoutSeconds == other.TriageTimeoutSeconds
+            && TriageFallbackCategory == other.TriageFallbackCategory;
     }
 
     public override int GetHashCode()
@@ -91,6 +113,11 @@ public sealed record AppConfig
         hash.Add(AlertOnWorkItemAssignedToMe);
         hash.Add(AlertOnWorkItemReassignedAway);
         hash.Add(ThemeMode);
+        hash.Add(TriageEnabled);
+        hash.Add(TriageEndpointUrl, StringComparer.Ordinal);
+        hash.Add(TriageModelName, StringComparer.Ordinal);
+        hash.Add(TriageTimeoutSeconds);
+        hash.Add(TriageFallbackCategory);
         return hash.ToHashCode();
     }
 }

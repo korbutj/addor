@@ -48,6 +48,16 @@ public partial class MentionHistoryWindow : Window
         _viewModel.SetFilter(MentionHistoryFilter.Unread);
     }
 
+    private void OnAiFilterClick(object sender, RoutedEventArgs e)
+    {
+        _viewModel.SetFilter(MentionHistoryFilter.Ai);
+    }
+
+    private void OnH00manFilterClick(object sender, RoutedEventArgs e)
+    {
+        _viewModel.SetFilter(MentionHistoryFilter.H00man);
+    }
+
     private void OnMarkAllReadClick(object sender, RoutedEventArgs e)
     {
         _viewModel.MarkAllRead();

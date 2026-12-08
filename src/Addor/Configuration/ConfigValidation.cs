@@ -89,12 +89,17 @@ public static class AppConfigValidator
             ? null
             : config.AzureTenant.Trim();
 
+        var normalizedTriageEndpointUrl = (config.TriageEndpointUrl ?? string.Empty).Trim().TrimEnd('/');
+        var normalizedTriageModelName = (config.TriageModelName ?? string.Empty).Trim();
+
         return config with
         {
             OrganizationUrl = normalizedOrgUrl,
             AzureTenant = normalizedTenant,
             Projects = normalizedProjects.ToArray(),
-            CustomSoundPath = normalizedSoundPath
+            CustomSoundPath = normalizedSoundPath,
+            TriageEndpointUrl = normalizedTriageEndpointUrl,
+            TriageModelName = normalizedTriageModelName
         };
     }
 
@@ -154,6 +159,47 @@ public static class AppConfigValidator
                     nameof(AppConfig.CustomSoundPath),
                     "Custom sound path contains invalid path characters."));
             }
+        }
+
+        if (normalized.TriageTimeoutSeconds < AppConfig.MinTriageTimeoutSeconds ||
+            normalized.TriageTimeoutSeconds > AppConfig.MaxTriageTimeoutSeconds)
+        {
+            errors.Add(new ConfigValidationError(
+                nameof(AppConfig.TriageTimeoutSeconds),
+                $"Triage timeout must be between {AppConfig.MinTriageTimeoutSeconds} and {AppConfig.MaxTriageTimeoutSeconds} seconds."));
+        }
+
+        if (!Enum.IsDefined(normalized.TriageFallbackCategory))
+        {
+            errors.Add(new ConfigValidationError(
+                nameof(AppConfig.TriageFallbackCategory),
+                $"Invalid triage fallback category '{normalized.TriageFallbackCategory}'."));
+        }
+
+        if (string.IsNullOrWhiteSpace(normalized.TriageEndpointUrl))
+        {
+            if (normalized.TriageEnabled)
+            {
+                errors.Add(new ConfigValidationError(
+                    nameof(AppConfig.TriageEndpointUrl),
+                    "Triage endpoint URL is required when local AI triage is enabled."));
+            }
+        }
+        else if (!Uri.TryCreate(normalized.TriageEndpointUrl, UriKind.Absolute, out var triageUri) ||
+                 (!string.Equals(triageUri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase) &&
+                  !string.Equals(triageUri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)) ||
+                 string.IsNullOrWhiteSpace(triageUri.Host))
+        {
+            errors.Add(new ConfigValidationError(
+                nameof(AppConfig.TriageEndpointUrl),
+                "Triage endpoint URL must be a valid HTTP or HTTPS URL."));
+        }
+
+        if (normalized.TriageEnabled && string.IsNullOrWhiteSpace(normalized.TriageModelName))
+        {
+            errors.Add(new ConfigValidationError(
+                nameof(AppConfig.TriageModelName),
+                "Triage model name is required when local AI triage is enabled."));
         }
 
         return errors.Count == 0

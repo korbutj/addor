@@ -26,7 +26,7 @@
             <Setter Property="Foreground" Value="{DynamicResource FilterTabTextBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource FilterTabBorderBrush}" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="Padding" Value="10,5" />
+            <Setter Property="Padding" Value="8,5" />
             <Setter Property="FontSize" Value="12" />
             <Setter Property="FontWeight" Value="Medium" />
             <Setter Property="Cursor" Value="Hand" />
@@ -69,6 +69,32 @@
                BasedOn="{StaticResource FilterTabButtonStyle}">
             <Style.Triggers>
                 <DataTrigger Binding="{Binding IsUnreadFilterSelected}" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource AccentSubtleBackgroundBrush}" />
+                    <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                    <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
+                    <Setter Property="FontWeight" Value="SemiBold" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="AiFilterButtonStyle"
+               TargetType="Button"
+               BasedOn="{StaticResource FilterTabButtonStyle}">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsAiFilterSelected}" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource AccentSubtleBackgroundBrush}" />
+                    <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                    <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
+                    <Setter Property="FontWeight" Value="SemiBold" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="H00manFilterButtonStyle"
+               TargetType="Button"
+               BasedOn="{StaticResource FilterTabButtonStyle}">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsH00manFilterSelected}" Value="True">
                     <Setter Property="Background" Value="{DynamicResource AccentSubtleBackgroundBrush}" />
                     <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
                     <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
@@ -307,6 +333,40 @@
                 </DataTrigger>
             </Style.Triggers>
         </Style>
+
+        <Style x:Key="TriageBadgeBorderStyle" TargetType="Border">
+            <Setter Property="CornerRadius" Value="4" />
+            <Setter Property="Padding" Value="6,1" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Margin" Value="0,0,6,0" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding TriageCategory}" Value="{x:Static local:NotificationTriageCategory.Ai}">
+                    <Setter Property="Background" Value="{DynamicResource TriageBadgeAiBackgroundBrush}" />
+                    <Setter Property="BorderBrush" Value="{DynamicResource TriageBadgeAiBorderBrush}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding TriageCategory}" Value="{x:Static local:NotificationTriageCategory.H00man}">
+                    <Setter Property="Background" Value="{DynamicResource TriageBadgeH00manBackgroundBrush}" />
+                    <Setter Property="BorderBrush" Value="{DynamicResource TriageBadgeH00manBorderBrush}" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="TriageBadgeTextStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="10.5" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding TriageCategory}" Value="{x:Static local:NotificationTriageCategory.Ai}">
+                    <Setter Property="Foreground" Value="{DynamicResource TriageBadgeAiTextBrush}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding TriageCategory}" Value="{x:Static local:NotificationTriageCategory.H00man}">
+                    <Setter Property="Foreground" Value="{DynamicResource TriageBadgeH00manTextBrush}" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
     </Window.Resources>
 
     <Border Margin="6"
@@ -375,7 +435,7 @@
                     <StackPanel Orientation="Horizontal">
                         <Button x:Name="AllFilterButton"
                                 Style="{StaticResource AllFilterButtonStyle}"
-                                Margin="0,0,8,0"
+                                Margin="0,0,6,0"
                                 Click="OnAllFilterClick">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="All" />
@@ -385,10 +445,30 @@
 
                         <Button x:Name="UnreadFilterButton"
                                 Style="{StaticResource UnreadFilterButtonStyle}"
+                                Margin="0,0,6,0"
                                 Click="OnUnreadFilterClick">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="Unread" />
                                 <TextBlock Text="{Binding UnreadCount, StringFormat=' ({0})'}" />
+                            </StackPanel>
+                        </Button>
+
+                        <Button x:Name="AiFilterButton"
+                                Style="{StaticResource AiFilterButtonStyle}"
+                                Margin="0,0,6,0"
+                                Click="OnAiFilterClick">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="AI" />
+                                <TextBlock Text="{Binding AiCount, StringFormat=' ({0})'}" />
+                            </StackPanel>
+                        </Button>
+
+                        <Button x:Name="H00manFilterButton"
+                                Style="{StaticResource H00manFilterButtonStyle}"
+                                Click="OnH00manFilterClick">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="H00man" />
+                                <TextBlock Text="{Binding H00manCount, StringFormat=' ({0})'}" />
                             </StackPanel>
                         </Button>
                     </StackPanel>
@@ -442,6 +522,12 @@
                                                 <Border Style="{StaticResource SourceBadgeBorderStyle}">
                                                     <TextBlock Text="{Binding SourceBadgeText}"
                                                                Style="{StaticResource SourceBadgeTextStyle}" />
+                                                </Border>
+
+                                                <Border Style="{StaticResource TriageBadgeBorderStyle}"
+                                                        Visibility="{Binding HasTriageCategory, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                                    <TextBlock Text="{Binding TriageBadgeText}"
+                                                               Style="{StaticResource TriageBadgeTextStyle}" />
                                                 </Border>
 
                                                 <TextBlock Text="{Binding ItemReference}"

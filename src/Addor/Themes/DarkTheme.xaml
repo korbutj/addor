@@ -69,6 +69,14 @@
     <SolidColorBrush x:Key="SourceBadgeReviewerBackgroundBrush" Color="#3F2E12" />
     <SolidColorBrush x:Key="SourceBadgeReviewerTextBrush" Color="#FCD34D" />
 
+    <!-- Triage Badges -->
+    <SolidColorBrush x:Key="TriageBadgeAiBackgroundBrush" Color="#134E4A" />
+    <SolidColorBrush x:Key="TriageBadgeAiTextBrush" Color="#5EEAD4" />
+    <SolidColorBrush x:Key="TriageBadgeAiBorderBrush" Color="#115E59" />
+    <SolidColorBrush x:Key="TriageBadgeH00manBackgroundBrush" Color="#4A1D0A" />
+    <SolidColorBrush x:Key="TriageBadgeH00manTextBrush" Color="#FDBA74" />
+    <SolidColorBrush x:Key="TriageBadgeH00manBorderBrush" Color="#7C2D12" />
+
     <!-- Feedback / Status -->
     <SolidColorBrush x:Key="ErrorTextBrush" Color="#F87171" />
     <SolidColorBrush x:Key="WarningTextBrush" Color="#FBBF24" />

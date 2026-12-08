@@ -58,6 +58,12 @@ public sealed class AlertBannerViewModel : INotifyPropertyChanged
 
     public string SourceBadgeText => Mention.SourceBadgeText;
 
+    public NotificationTriageCategory TriageCategory => Mention.TriageCategory;
+
+    public bool HasTriageCategory => Mention.HasTriageCategory;
+
+    public string TriageBadgeText => Mention.TriageBadgeText;
+
     public string ItemReference => Mention.ItemReference;
 
     public string Title => Mention.Title;

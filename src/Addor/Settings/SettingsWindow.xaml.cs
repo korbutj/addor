@@ -97,6 +97,11 @@ public partial class SettingsWindow : Window
         _viewModel.AzureTenant = string.Empty;
     }
 
+    private async void OnTestTriageConnectionClick(object sender, RoutedEventArgs e)
+    {
+        await _viewModel.TestTriageConnectionAsync();
+    }
+
     private void OnSaveSucceeded(object? sender, EventArgs e)
     {
         Close();

@@ -3,6 +3,7 @@ using Addor.Configuration;
 using Addor.Infrastructure;
 using Addor.Themes;
 using Addor.Tray;
+using Addor.Triage;
 using Microsoft.Extensions.Logging;
 
 namespace Addor.Settings;
@@ -53,6 +54,7 @@ public sealed class SettingsWindowService : ISettingsWindowService
     private readonly ILoggerFactory? _loggerFactory;
     private readonly IAzureTenantService? _tenantService;
     private readonly IThemeService? _themeService;
+    private readonly INotificationTriageClassifier? _triageClassifier;
     private readonly Func<SettingsViewModel, ISettingsWindowHandle> _windowFactory;
 
     private ISettingsWindowHandle? _activeWindow;
@@ -65,7 +67,8 @@ public sealed class SettingsWindowService : ISettingsWindowService
         ILoggerFactory? loggerFactory = null,
         Func<SettingsViewModel, ISettingsWindowHandle>? windowFactory = null,
         IAzureTenantService? tenantService = null,
-        IThemeService? themeService = null)
+        IThemeService? themeService = null,
+        INotificationTriageClassifier? triageClassifier = null)
     {
         _configService = configService ?? throw new ArgumentNullException(nameof(configService));
         _startupRegistrationService = startupRegistrationService ?? throw new ArgumentNullException(nameof(startupRegistrationService));
@@ -74,6 +77,7 @@ public sealed class SettingsWindowService : ISettingsWindowService
         _loggerFactory = loggerFactory;
         _tenantService = tenantService;
         _themeService = themeService;
+        _triageClassifier = triageClassifier;
         _windowFactory = windowFactory ?? (viewModel => new WpfSettingsWindowHandle(new SettingsWindow(viewModel, _themeService)));
     }
 
@@ -98,7 +102,8 @@ public sealed class SettingsWindowService : ISettingsWindowService
                 _configService,
                 _startupRegistrationService,
                 viewModelLogger,
-                _tenantService);
+                _tenantService,
+                _triageClassifier);
             var window = _windowFactory(viewModel);
 
             void OnWindowClosed(object? sender, EventArgs args)

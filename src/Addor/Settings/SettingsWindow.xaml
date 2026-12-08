@@ -582,6 +582,90 @@
                            Text="{Binding GeneralError}" />
             </StackPanel>
 
+            <!-- Local AI Triage (Qwen) -->
+            <StackPanel Margin="0,0,0,16">
+                <TextBlock Style="{StaticResource SectionLabelStyle}"
+                           Text="Local AI Triage (Qwen)"
+                           Margin="0,0,0,8" />
+
+                <CheckBox x:Name="TriageEnabledCheckBox"
+                          Content="Enable local AI vs. H00man notification triage"
+                          IsChecked="{Binding TriageEnabled}"
+                          Margin="0,0,0,12" />
+
+                <TextBlock Style="{StaticResource SectionLabelStyle}"
+                           Text="Triage Endpoint URL" />
+                <TextBox x:Name="TriageEndpointUrlTextBox"
+                         Text="{Binding TriageEndpointUrl, UpdateSourceTrigger=PropertyChanged}" />
+                <TextBlock Style="{StaticResource HelperHintStyle}"
+                           Text="OpenAI-compatible base URL (for example, http://localhost:11434/v1 for Ollama, LM Studio, or llama.cpp)." />
+                <TextBlock Style="{StaticResource InlineErrorTextStyle}"
+                           Text="{Binding TriageEndpointUrlError}" />
+
+                <TextBlock Style="{StaticResource SectionLabelStyle}"
+                           Text="Model Name"
+                           Margin="0,12,0,4" />
+                <TextBox x:Name="TriageModelNameTextBox"
+                         Text="{Binding TriageModelName, UpdateSourceTrigger=PropertyChanged}" />
+                <TextBlock Style="{StaticResource InlineErrorTextStyle}"
+                           Text="{Binding TriageModelNameError}" />
+
+                <TextBlock Style="{StaticResource SectionLabelStyle}"
+                           Text="Triage Timeout (seconds)"
+                           Margin="0,12,0,4" />
+                <TextBox x:Name="TriageTimeoutTextBox"
+                         Width="140"
+                         HorizontalAlignment="Left"
+                         Text="{Binding TriageTimeoutSecondsText, UpdateSourceTrigger=PropertyChanged}" />
+                <TextBlock Style="{StaticResource HelperHintStyle}"
+                           Text="Whole number between 2 and 60 seconds." />
+                <TextBlock Style="{StaticResource InlineErrorTextStyle}"
+                           Text="{Binding TriageTimeoutError}" />
+
+                <TextBlock Style="{StaticResource SectionLabelStyle}"
+                           Text="Fallback Category"
+                           Margin="0,12,0,4" />
+                <ComboBox x:Name="TriageFallbackCategoryComboBox"
+                          ItemsSource="{Binding TriageFallbackCategories}"
+                          DisplayMemberPath="DisplayName"
+                          SelectedValuePath="Category"
+                          SelectedValue="{Binding TriageFallbackCategory}" />
+                <TextBlock Style="{StaticResource InlineErrorTextStyle}"
+                           Text="{Binding TriageFallbackCategoryError}" />
+
+                <Button x:Name="TestTriageConnectionButton"
+                        Content="Test Connection"
+                        HorizontalAlignment="Left"
+                        MinWidth="120"
+                        Padding="12,5"
+                        Margin="0,12,0,0"
+                        IsEnabled="{Binding CanTestTriageConnection}"
+                        Click="OnTestTriageConnectionClick" />
+
+                <TextBlock Text="{Binding TriageConnectionStatusMessage}"
+                           FontSize="12"
+                           TextWrapping="Wrap"
+                           Margin="0,6,0,0">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="Foreground" Value="{DynamicResource ErrorTextBrush}" />
+                            <Setter Property="Visibility" Value="Visible" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding TriageConnectionTestSucceeded}" Value="True">
+                                    <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
+                                </DataTrigger>
+                                <Trigger Property="Text" Value="">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                </Trigger>
+                                <Trigger Property="Text" Value="{x:Null}">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                </Trigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+            </StackPanel>
+
             <!-- Footer -->
             <Separator Margin="0,4,0,14" Background="{DynamicResource DividerBrush}" />
 

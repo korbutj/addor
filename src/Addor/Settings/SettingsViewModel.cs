@@ -4,6 +4,8 @@ using System.Runtime.CompilerServices;
 using Addor.Auth;
 using Addor.Configuration;
 using Addor.Infrastructure;
+using Addor.Notifications;
+using Addor.Triage;
 using Microsoft.Extensions.Logging;
 
 namespace Addor.Settings;
@@ -17,6 +19,11 @@ public sealed record NotificationModeOption(NotificationMode Mode, string Displa
 /// Represents a selectable theme mode entry in the Settings UI.
 /// </summary>
 public sealed record ThemeModeOption(ThemeMode Mode, string DisplayName);
+
+/// <summary>
+/// Represents a selectable triage fallback category entry in the Settings UI.
+/// </summary>
+public sealed record TriageFallbackCategoryOption(NotificationTriageCategory Category, string DisplayName);
 
 /// <summary>
 /// View model backing the Addor Settings dialog with inline validation and live config persistence.
@@ -39,9 +46,17 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
         new(ThemeMode.Dark, "Dark")
     ];
 
+    private static readonly IReadOnlyList<TriageFallbackCategoryOption> TriageFallbackCategoryOptions =
+    [
+        new(NotificationTriageCategory.H00man, "H00man (safe default)"),
+        new(NotificationTriageCategory.Ai, "AI"),
+        new(NotificationTriageCategory.Unknown, "None (Unknown)")
+    ];
+
     private readonly IConfigService _configService;
     private readonly IStartupRegistrationService _startupRegistrationService;
     private readonly IAzureTenantService? _tenantService;
+    private readonly INotificationTriageClassifier? _triageClassifier;
     private readonly ILogger<SettingsViewModel>? _logger;
 
     private string _organizationUrl = string.Empty;
@@ -62,6 +77,14 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
     private bool _alertOnWorkItemAssignedToMe = true;
     private bool _alertOnWorkItemReassignedAway = true;
     private bool _startWithWindows;
+    private bool _triageEnabled;
+    private string _triageEndpointUrl = AppConfig.DefaultTriageEndpointUrl;
+    private string _triageModelName = AppConfig.DefaultTriageModelName;
+    private string _triageTimeoutSecondsText = AppConfig.DefaultTriageTimeoutSeconds.ToString(CultureInfo.InvariantCulture);
+    private NotificationTriageCategory _triageFallbackCategory = NotificationTriageCategory.H00man;
+    private bool _isTestingTriageConnection;
+    private string? _triageConnectionStatusMessage;
+    private bool _triageConnectionTestSucceeded;
 
     private string _baselineOrganizationUrl = string.Empty;
     private string _baselineAzureTenant = string.Empty;
@@ -77,6 +100,11 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
     private bool _baselineAlertOnWorkItemAssignedToMe = true;
     private bool _baselineAlertOnWorkItemReassignedAway = true;
     private bool _baselineStartWithWindows;
+    private bool _baselineTriageEnabled;
+    private string _baselineTriageEndpointUrl = AppConfig.DefaultTriageEndpointUrl;
+    private string _baselineTriageModelName = AppConfig.DefaultTriageModelName;
+    private string _baselineTriageTimeoutSecondsText = AppConfig.DefaultTriageTimeoutSeconds.ToString(CultureInfo.InvariantCulture);
+    private NotificationTriageCategory _baselineTriageFallbackCategory = NotificationTriageCategory.H00man;
     private bool _isLoadingConfig;
     private bool _hasChanges;
 
@@ -85,6 +113,10 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
     private string? _notificationModeError;
     private string? _themeModeError;
     private string? _customSoundPathError;
+    private string? _triageEndpointUrlError;
+    private string? _triageModelNameError;
+    private string? _triageTimeoutError;
+    private string? _triageFallbackCategoryError;
     private string? _startupRegistrationWarning;
     private string? _generalError;
     private bool _hasValidationErrors;
@@ -93,11 +125,13 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
         IConfigService configService,
         IStartupRegistrationService startupRegistrationService,
         ILogger<SettingsViewModel>? logger = null,
-        IAzureTenantService? tenantService = null)
+        IAzureTenantService? tenantService = null,
+        INotificationTriageClassifier? triageClassifier = null)
     {
         _configService = configService ?? throw new ArgumentNullException(nameof(configService));
         _startupRegistrationService = startupRegistrationService ?? throw new ArgumentNullException(nameof(startupRegistrationService));
         _tenantService = tenantService;
+        _triageClassifier = triageClassifier;
         _logger = logger;
 
         LoadFromCurrentConfig();
@@ -112,6 +146,8 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
     public IReadOnlyList<NotificationModeOption> NotificationModes => ModeOptions;
 
     public IReadOnlyList<ThemeModeOption> ThemeModes => ThemeModeOptions;
+
+    public IReadOnlyList<TriageFallbackCategoryOption> TriageFallbackCategories => TriageFallbackCategoryOptions;
 
     public string OrganizationUrl
     {
@@ -243,6 +279,62 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
         set => SetEditableProperty(ref _startWithWindows, value);
     }
 
+    public bool TriageEnabled
+    {
+        get => _triageEnabled;
+        set => SetEditableProperty(ref _triageEnabled, value);
+    }
+
+    public string TriageEndpointUrl
+    {
+        get => _triageEndpointUrl;
+        set => SetEditableProperty(ref _triageEndpointUrl, value ?? string.Empty);
+    }
+
+    public string TriageModelName
+    {
+        get => _triageModelName;
+        set => SetEditableProperty(ref _triageModelName, value ?? string.Empty);
+    }
+
+    public string TriageTimeoutSecondsText
+    {
+        get => _triageTimeoutSecondsText;
+        set => SetEditableProperty(ref _triageTimeoutSecondsText, value ?? string.Empty);
+    }
+
+    public NotificationTriageCategory TriageFallbackCategory
+    {
+        get => _triageFallbackCategory;
+        set => SetEditableProperty(ref _triageFallbackCategory, value);
+    }
+
+    public bool IsTestingTriageConnection
+    {
+        get => _isTestingTriageConnection;
+        private set
+        {
+            if (SetProperty(ref _isTestingTriageConnection, value))
+            {
+                OnPropertyChanged(nameof(CanTestTriageConnection));
+            }
+        }
+    }
+
+    public bool CanTestTriageConnection => !IsTestingTriageConnection && _triageClassifier is not null;
+
+    public string? TriageConnectionStatusMessage
+    {
+        get => _triageConnectionStatusMessage;
+        private set => SetProperty(ref _triageConnectionStatusMessage, value);
+    }
+
+    public bool TriageConnectionTestSucceeded
+    {
+        get => _triageConnectionTestSucceeded;
+        private set => SetProperty(ref _triageConnectionTestSucceeded, value);
+    }
+
     public bool HasChanges
     {
         get => _hasChanges;
@@ -277,6 +369,30 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
     {
         get => _customSoundPathError;
         private set => SetProperty(ref _customSoundPathError, value);
+    }
+
+    public string? TriageEndpointUrlError
+    {
+        get => _triageEndpointUrlError;
+        private set => SetProperty(ref _triageEndpointUrlError, value);
+    }
+
+    public string? TriageModelNameError
+    {
+        get => _triageModelNameError;
+        private set => SetProperty(ref _triageModelNameError, value);
+    }
+
+    public string? TriageTimeoutError
+    {
+        get => _triageTimeoutError;
+        private set => SetProperty(ref _triageTimeoutError, value);
+    }
+
+    public string? TriageFallbackCategoryError
+    {
+        get => _triageFallbackCategoryError;
+        private set => SetProperty(ref _triageFallbackCategoryError, value);
     }
 
     public string? StartupRegistrationWarning
@@ -321,6 +437,11 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
             AlertOnWorkItemAssignedToMe = current.AlertOnWorkItemAssignedToMe;
             AlertOnWorkItemReassignedAway = current.AlertOnWorkItemReassignedAway;
             StartWithWindows = current.StartWithWindows;
+            TriageEnabled = current.TriageEnabled;
+            TriageEndpointUrl = current.TriageEndpointUrl ?? string.Empty;
+            TriageModelName = current.TriageModelName ?? string.Empty;
+            TriageTimeoutSecondsText = current.TriageTimeoutSeconds.ToString(CultureInfo.InvariantCulture);
+            TriageFallbackCategory = current.TriageFallbackCategory;
         }
         finally
         {
@@ -376,6 +497,58 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
         finally
         {
             IsLoadingTenants = false;
+        }
+    }
+
+    /// <summary>
+    /// Tests connectivity to the currently configured local AI triage endpoint.
+    /// </summary>
+    public async Task TestTriageConnectionAsync(CancellationToken cancellationToken = default)
+    {
+        if (_triageClassifier is null || IsTestingTriageConnection)
+        {
+            return;
+        }
+
+        IsTestingTriageConnection = true;
+        TriageConnectionStatusMessage = null;
+        TriageConnectionTestSucceeded = false;
+
+        try
+        {
+            var timeoutSeconds = int.TryParse(
+                    TriageTimeoutSecondsText.Trim(),
+                    NumberStyles.Integer,
+                    CultureInfo.InvariantCulture,
+                    out var parsedTimeout) &&
+                parsedTimeout >= AppConfig.MinTriageTimeoutSeconds &&
+                parsedTimeout <= AppConfig.MaxTriageTimeoutSeconds
+                ? parsedTimeout
+                : AppConfig.DefaultTriageTimeoutSeconds;
+
+            var settings = new TriageEndpointSettings(
+                TriageEndpointUrl.Trim(),
+                TriageModelName.Trim(),
+                TimeSpan.FromSeconds(timeoutSeconds),
+                TriageFallbackCategory);
+
+            var result = await _triageClassifier.TestConnectionAsync(settings, cancellationToken).ConfigureAwait(true);
+            TriageConnectionTestSucceeded = result.Succeeded;
+            TriageConnectionStatusMessage = result.Message;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogWarning(ex, "Unexpected error while testing local AI triage connection.");
+            TriageConnectionTestSucceeded = false;
+            TriageConnectionStatusMessage = $"Connection test failed: {ex.Message}";
+        }
+        finally
+        {
+            IsTestingTriageConnection = false;
         }
     }
 
@@ -458,6 +631,19 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
                 $"Poll interval must be a whole number between {AppConfig.MinPollIntervalSeconds} and {AppConfig.MaxPollIntervalSeconds} seconds.";
         }
 
+        var trimmedTriageTimeout = TriageTimeoutSecondsText.Trim();
+        var isTriageTimeoutInteger = int.TryParse(
+            trimmedTriageTimeout,
+            NumberStyles.Integer,
+            CultureInfo.InvariantCulture,
+            out var triageTimeout);
+
+        if (!isTriageTimeoutInteger)
+        {
+            TriageTimeoutError =
+                $"Triage timeout must be a whole number between {AppConfig.MinTriageTimeoutSeconds} and {AppConfig.MaxTriageTimeoutSeconds} seconds.";
+        }
+
         var projects = ProjectsText.Split(
             ProjectSeparators,
             StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
@@ -477,7 +663,12 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
             AlertOnReviewerRemovalOrStatusChange = AlertOnReviewerRemovalOrStatusChange,
             AlertOnOwnedPrComments = AlertOnOwnedPrComments,
             AlertOnWorkItemAssignedToMe = AlertOnWorkItemAssignedToMe,
-            AlertOnWorkItemReassignedAway = AlertOnWorkItemReassignedAway
+            AlertOnWorkItemReassignedAway = AlertOnWorkItemReassignedAway,
+            TriageEnabled = TriageEnabled,
+            TriageEndpointUrl = TriageEndpointUrl,
+            TriageModelName = TriageModelName,
+            TriageTimeoutSeconds = isTriageTimeoutInteger ? triageTimeout : AppConfig.DefaultTriageTimeoutSeconds,
+            TriageFallbackCategory = TriageFallbackCategory
         };
 
         var validation = _configService.Validate(candidate, allowEmptyOrganizationUrl: false);
@@ -511,6 +702,21 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
                 case nameof(AppConfig.CustomSoundPath):
                     CustomSoundPathError = error.Message;
                     break;
+                case nameof(AppConfig.TriageEndpointUrl):
+                    TriageEndpointUrlError = error.Message;
+                    break;
+                case nameof(AppConfig.TriageModelName):
+                    TriageModelNameError = error.Message;
+                    break;
+                case nameof(AppConfig.TriageTimeoutSeconds):
+                    if (string.IsNullOrEmpty(TriageTimeoutError))
+                    {
+                        TriageTimeoutError = error.Message;
+                    }
+                    break;
+                case nameof(AppConfig.TriageFallbackCategory):
+                    TriageFallbackCategoryError = error.Message;
+                    break;
                 default:
                     GeneralError = string.IsNullOrEmpty(GeneralError)
                         ? error.Message
@@ -533,6 +739,10 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
         NotificationModeError = null;
         ThemeModeError = null;
         CustomSoundPathError = null;
+        TriageEndpointUrlError = null;
+        TriageModelNameError = null;
+        TriageTimeoutError = null;
+        TriageFallbackCategoryError = null;
         GeneralError = null;
         HasValidationErrors = false;
     }
@@ -545,6 +755,10 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
             !string.IsNullOrEmpty(NotificationModeError) ||
             !string.IsNullOrEmpty(ThemeModeError) ||
             !string.IsNullOrEmpty(CustomSoundPathError) ||
+            !string.IsNullOrEmpty(TriageEndpointUrlError) ||
+            !string.IsNullOrEmpty(TriageModelNameError) ||
+            !string.IsNullOrEmpty(TriageTimeoutError) ||
+            !string.IsNullOrEmpty(TriageFallbackCategoryError) ||
             !string.IsNullOrEmpty(GeneralError);
     }
 
@@ -564,6 +778,11 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
         _baselineAlertOnWorkItemAssignedToMe = _alertOnWorkItemAssignedToMe;
         _baselineAlertOnWorkItemReassignedAway = _alertOnWorkItemReassignedAway;
         _baselineStartWithWindows = _startWithWindows;
+        _baselineTriageEnabled = _triageEnabled;
+        _baselineTriageEndpointUrl = _triageEndpointUrl;
+        _baselineTriageModelName = _triageModelName;
+        _baselineTriageTimeoutSecondsText = _triageTimeoutSecondsText;
+        _baselineTriageFallbackCategory = _triageFallbackCategory;
     }
 
     private void UpdateHasChanges()
@@ -582,7 +801,12 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
             _alertOnOwnedPrComments != _baselineAlertOnOwnedPrComments ||
             _alertOnWorkItemAssignedToMe != _baselineAlertOnWorkItemAssignedToMe ||
             _alertOnWorkItemReassignedAway != _baselineAlertOnWorkItemReassignedAway ||
-            _startWithWindows != _baselineStartWithWindows;
+            _startWithWindows != _baselineStartWithWindows ||
+            _triageEnabled != _baselineTriageEnabled ||
+            !string.Equals(_triageEndpointUrl, _baselineTriageEndpointUrl, StringComparison.Ordinal) ||
+            !string.Equals(_triageModelName, _baselineTriageModelName, StringComparison.Ordinal) ||
+            !string.Equals(_triageTimeoutSecondsText, _baselineTriageTimeoutSecondsText, StringComparison.Ordinal) ||
+            _triageFallbackCategory != _baselineTriageFallbackCategory;
     }
 
     private bool SetEditableProperty<T>(ref T field, T value, [CallerMemberName] string? propertyName = null)
