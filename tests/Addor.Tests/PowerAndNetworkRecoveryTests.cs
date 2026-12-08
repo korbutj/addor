@@ -749,6 +749,7 @@ public sealed class PowerAndNetworkRecoveryTests : IDisposable
         public bool? LastTriggerImmediateCatchUp { get; private set; }
 
         public event EventHandler<WorkItemMentionsDetectedEventArgs>? MentionsDetected { add { } remove { } }
+        public event EventHandler<WorkItemAssignmentAlertsDetectedEventArgs>? AssignmentAlertsDetected { add { } remove { } }
         public event EventHandler<WorkItemPollCompletedEventArgs>? PollCompleted { add { } remove { } }
 
         public Task<WorkItemPollResult> PollOnceAsync(CancellationToken cancellationToken = default) =>

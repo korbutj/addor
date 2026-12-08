@@ -49,6 +49,7 @@ public sealed class NotificationCoordinator : IHostedService, IDisposable
         _trayController.SetUnreadCount(_notificationService.UnreadCount);
 
         _workItemPoller.MentionsDetected += OnWorkItemMentionsDetected;
+        _workItemPoller.AssignmentAlertsDetected += OnWorkItemAssignmentAlertsDetected;
         _pullRequestPoller.MentionsDetected += OnPullRequestMentionsDetected;
         _pullRequestPoller.ReviewerAlertsDetected += OnPullRequestReviewerAlertsDetected;
         _pullRequestPoller.OwnedPrCommentAlertsDetected += OnOwnedPrCommentAlertsDetected;
@@ -87,6 +88,7 @@ public sealed class NotificationCoordinator : IHostedService, IDisposable
 
         _started = false;
         _workItemPoller.MentionsDetected -= OnWorkItemMentionsDetected;
+        _workItemPoller.AssignmentAlertsDetected -= OnWorkItemAssignmentAlertsDetected;
         _pullRequestPoller.MentionsDetected -= OnPullRequestMentionsDetected;
         _pullRequestPoller.ReviewerAlertsDetected -= OnPullRequestReviewerAlertsDetected;
         _pullRequestPoller.OwnedPrCommentAlertsDetected -= OnOwnedPrCommentAlertsDetected;
@@ -102,6 +104,20 @@ public sealed class NotificationCoordinator : IHostedService, IDisposable
 
         var notifications = e.Mentions
             .Select(MentionNotification.FromWorkItemMention)
+            .ToArray();
+
+        _notificationService.AddMentions(notifications);
+    }
+
+    private void OnWorkItemAssignmentAlertsDetected(object? sender, WorkItemAssignmentAlertsDetectedEventArgs e)
+    {
+        if (e.Alerts.Count == 0)
+        {
+            return;
+        }
+
+        var notifications = e.Alerts
+            .Select(MentionNotification.FromWorkItemAssignmentAlert)
             .ToArray();
 
         _notificationService.AddMentions(notifications);

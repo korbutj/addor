@@ -893,7 +893,8 @@ public sealed class PullRequestPollingService : IPullRequestPollingService, IHos
                 identity.Id,
                 config.OrganizationUrl,
                 isColdStart,
-                config.AlertOnNewReviewerAssignment);
+                config.AlertOnNewReviewerAssignment,
+                config.AlertOnReviewerRemovalOrStatusChange);
 
             if (isColdStart)
             {

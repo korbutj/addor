@@ -551,9 +551,24 @@
                           IsChecked="{Binding AlertOnNewReviewerAssignment}"
                           Margin="0,0,0,8" />
 
+                <CheckBox x:Name="AlertOnReviewerRemovalOrStatusChangeCheckBox"
+                          Content="Alert when removed as a PR reviewer or required status changes"
+                          IsChecked="{Binding AlertOnReviewerRemovalOrStatusChange}"
+                          Margin="0,0,0,8" />
+
                 <CheckBox x:Name="AlertOnOwnedPrCommentsCheckBox"
                           Content="Alert on new comments on my pull requests"
                           IsChecked="{Binding AlertOnOwnedPrComments}"
+                          Margin="0,0,0,8" />
+
+                <CheckBox x:Name="AlertOnWorkItemAssignedToMeCheckBox"
+                          Content="Alert when a work item is assigned or reassigned to me"
+                          IsChecked="{Binding AlertOnWorkItemAssignedToMe}"
+                          Margin="0,0,0,8" />
+
+                <CheckBox x:Name="AlertOnWorkItemReassignedAwayCheckBox"
+                          Content="Alert when a work item is reassigned away from me or unassigned"
+                          IsChecked="{Binding AlertOnWorkItemReassignedAway}"
                           Margin="0,0,0,8" />
 
                 <CheckBox x:Name="StartWithWindowsCheckBox"

@@ -9,6 +9,7 @@ namespace Addor.Notifications;
 public enum NotificationSourceKind
 {
     WorkItem,
+    WorkItemAssignment,
     PullRequest,
     PullRequestReviewer,
     OwnedPullRequestComment
@@ -88,11 +89,60 @@ public sealed record MentionNotification
     }
 
     /// <summary>
-    /// Creates a <see cref="MentionNotification"/> from a pull request reviewer assignment alert.
+    /// Creates a <see cref="MentionNotification"/> from a work item assignment or reassignment alert.
+    /// </summary>
+    public static MentionNotification FromWorkItemAssignmentAlert(WorkItemAssignmentAlert alert)
+    {
+        ArgumentNullException.ThrowIfNull(alert);
+
+        var snippet = alert.ChangeKind switch
+        {
+            WorkItemAssignmentChangeKind.AssignedToMe => "Assigned to you",
+            WorkItemAssignmentChangeKind.ReassignedAway => !string.IsNullOrWhiteSpace(alert.NewAssigneeDisplayName)
+                ? $"Reassigned to {alert.NewAssigneeDisplayName.Trim()}"
+                : "Reassigned away from you",
+            WorkItemAssignmentChangeKind.Unassigned => "Unassigned",
+            _ => "Assignment updated"
+        };
+
+        return new MentionNotification
+        {
+            Id = alert.AlertKey,
+            SourceKind = NotificationSourceKind.WorkItemAssignment,
+            ItemId = alert.WorkItemId,
+            SourceLabel = string.IsNullOrWhiteSpace(alert.WorkItemType) ? "Work Item" : alert.WorkItemType.Trim(),
+            Title = alert.Title ?? string.Empty,
+            Project = alert.Project ?? string.Empty,
+            AuthorDisplayName = string.IsNullOrWhiteSpace(alert.ChangedByDisplayName) ? "Unknown" : alert.ChangedByDisplayName.Trim(),
+            Snippet = snippet,
+            FullMessage = null,
+            DeepLinkUrl = alert.DeepLinkUrl ?? string.Empty,
+            MentionedAtUtc = alert.ChangedAt.ToUniversalTime()
+        };
+    }
+
+    /// <summary>
+    /// Creates a <see cref="MentionNotification"/> from a pull request reviewer assignment or transition alert.
     /// </summary>
     public static MentionNotification FromPullRequestReviewerAlert(PullRequestReviewerAlert alert)
     {
         ArgumentNullException.ThrowIfNull(alert);
+
+        var snippet = alert.ChangeKind switch
+        {
+            PullRequestReviewerChangeKind.Assigned => alert.IsRequiredReviewer
+                ? "Assigned as required reviewer"
+                : "Assigned as optional reviewer",
+            PullRequestReviewerChangeKind.Readded => alert.IsRequiredReviewer
+                ? "Re-added as required reviewer"
+                : "Re-added as optional reviewer",
+            PullRequestReviewerChangeKind.Removed => "Removed as reviewer",
+            PullRequestReviewerChangeKind.ChangedToRequired => "Changed to required reviewer",
+            PullRequestReviewerChangeKind.ChangedToOptional => "Changed to optional reviewer",
+            _ => alert.IsRequiredReviewer
+                ? "Assigned as required reviewer"
+                : "Assigned as optional reviewer"
+        };
 
         return new MentionNotification
         {
@@ -103,7 +153,7 @@ public sealed record MentionNotification
             Title = alert.PullRequestTitle ?? string.Empty,
             Project = alert.ProjectName ?? string.Empty,
             AuthorDisplayName = string.IsNullOrWhiteSpace(alert.CreatorDisplayName) ? "Unknown" : alert.CreatorDisplayName,
-            Snippet = alert.IsRequiredReviewer ? "Assigned as required reviewer" : "Assigned as optional reviewer",
+            Snippet = snippet,
             FullMessage = null,
             DeepLinkUrl = alert.DeepLinkUrl ?? string.Empty,
             MentionedAtUtc = alert.PullRequestCreatedAt.ToUniversalTime()

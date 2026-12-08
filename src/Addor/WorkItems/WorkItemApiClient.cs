@@ -19,6 +19,8 @@ public sealed class WorkItemApiClient : IWorkItemApiClient
     internal const int MaxBatchSize = 200;
     internal const int MaxCommentPages = 100;
     internal const string RecentMentionsWiql = "SELECT [System.Id] FROM WorkItems WHERE [System.Id] IN (@RecentMentions)";
+    internal const string AssignedToMeWiql = "SELECT [System.Id] FROM WorkItems WHERE [System.AssignedTo] = @Me ORDER BY [System.ChangedDate] DESC";
+    internal const int AssignedToMeTop = 200;
     private const string ContinuationTokenHeaderName = "x-ms-continuationtoken";
 
     internal static readonly string[] MetadataFields =
@@ -26,7 +28,12 @@ public sealed class WorkItemApiClient : IWorkItemApiClient
         "System.Id",
         "System.Title",
         "System.WorkItemType",
-        "System.TeamProject"
+        "System.TeamProject",
+        "System.Rev",
+        "System.AssignedTo",
+        "System.ChangedBy",
+        "System.ChangedDate",
+        "System.State"
     ];
 
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -78,6 +85,45 @@ public sealed class WorkItemApiClient : IWorkItemApiClient
 
         _logger.LogDebug(
             "WIQL @RecentMentions returned {WorkItemCount} distinct work item ID(s) for {EndpointUri}.",
+            distinctIds.Count,
+            endpointUri);
+
+        return distinctIds;
+    }
+
+    public async Task<IReadOnlyList<int>> QueryAssignedToMeWorkItemIdsAsync(
+        string organizationUrl,
+        string? project,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var endpointUri = BuildWiqlUri(organizationUrl, project, AssignedToMeTop);
+        var payload = new WiqlQueryRequest { Query = AssignedToMeWiql };
+
+        var response = await PostJsonAsync<WiqlQueryRequest, WiqlQueryResponse>(
+            endpointUri,
+            payload,
+            "WIQL assigned-to-me query",
+            cancellationToken).ConfigureAwait(false);
+
+        if (response?.WorkItems is null || response.WorkItems.Count == 0)
+        {
+            return [];
+        }
+
+        var distinctIds = new List<int>(response.WorkItems.Count);
+        var seen = new HashSet<int>();
+        foreach (var item in response.WorkItems)
+        {
+            if (item is not null && item.Id > 0 && seen.Add(item.Id))
+            {
+                distinctIds.Add(item.Id);
+            }
+        }
+
+        _logger.LogDebug(
+            "WIQL @Me assigned-to-me returned {WorkItemCount} distinct work item ID(s) for {EndpointUri}.",
             distinctIds.Count,
             endpointUri);
 
@@ -151,13 +197,26 @@ public sealed class WorkItemApiClient : IWorkItemApiClient
                     ? item.Links.Html.Href.Trim()
                     : BuildFallbackWorkItemHtmlUrl(normalizedOrgUrl, teamProject, id);
 
+                var assignedTo = ParseIdentityField(item.Fields?.AssignedTo);
+                var changedBy = ParseIdentityField(item.Fields?.ChangedBy);
+                var rev = item.Fields?.Rev ?? item.Rev;
+
                 results.Add(new WorkItemMetadata
                 {
                     Id = id,
                     Title = item.Fields?.Title ?? string.Empty,
                     WorkItemType = item.Fields?.WorkItemType ?? string.Empty,
                     TeamProject = teamProject,
-                    HtmlUrl = htmlUrl
+                    HtmlUrl = htmlUrl,
+                    Rev = rev is > 0 ? rev : null,
+                    AssignedToId = assignedTo.Id,
+                    AssignedToDisplayName = assignedTo.DisplayName,
+                    AssignedToUniqueName = assignedTo.UniqueName,
+                    ChangedById = changedBy.Id,
+                    ChangedByDisplayName = changedBy.DisplayName,
+                    ChangedByUniqueName = changedBy.UniqueName,
+                    ChangedDate = item.Fields?.ChangedDate,
+                    State = string.IsNullOrWhiteSpace(item.Fields?.State) ? null : item.Fields.State.Trim()
                 });
             }
         }
@@ -254,12 +313,13 @@ public sealed class WorkItemApiClient : IWorkItemApiClient
         return comments;
     }
 
-    internal static Uri BuildWiqlUri(string organizationUrl, string? project)
+    internal static Uri BuildWiqlUri(string organizationUrl, string? project, int? top = null)
     {
         var normalizedOrgUrl = UserIdentityService.NormalizeOrganizationUrl(organizationUrl);
+        var topQuery = top is > 0 ? $"&$top={top.Value}" : string.Empty;
         return string.IsNullOrWhiteSpace(project)
-            ? new Uri($"{normalizedOrgUrl}/_apis/wit/wiql?api-version={ApiVersion}", UriKind.Absolute)
-            : new Uri($"{normalizedOrgUrl}/{Uri.EscapeDataString(project.Trim())}/_apis/wit/wiql?api-version={ApiVersion}", UriKind.Absolute);
+            ? new Uri($"{normalizedOrgUrl}/_apis/wit/wiql?api-version={ApiVersion}{topQuery}", UriKind.Absolute)
+            : new Uri($"{normalizedOrgUrl}/{Uri.EscapeDataString(project.Trim())}/_apis/wit/wiql?api-version={ApiVersion}{topQuery}", UriKind.Absolute);
     }
 
     internal static Uri BuildWorkItemsBatchUri(string organizationUrl, string? project)
@@ -418,6 +478,77 @@ public sealed class WorkItemApiClient : IWorkItemApiClient
 
         var deserialized = JsonSerializer.Deserialize<TResponse>(body, JsonOptions);
         return (deserialized, headerContinuationToken);
+    }
+
+    private static (string? Id, string? DisplayName, string? UniqueName) ParseIdentityField(JsonElement? element)
+    {
+        if (element is null || element.Value.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
+        {
+            return (null, null, null);
+        }
+
+        var value = element.Value;
+        if (value.ValueKind == JsonValueKind.String)
+        {
+            var raw = value.GetString()?.Trim();
+            if (string.IsNullOrWhiteSpace(raw))
+            {
+                return (null, null, null);
+            }
+
+            // Handle legacy "Display Name <unique@domain>" string format.
+            var ltIndex = raw.LastIndexOf('<');
+            var gtIndex = raw.LastIndexOf('>');
+            if (ltIndex >= 0 && gtIndex > ltIndex)
+            {
+                var displayName = raw[..ltIndex].Trim();
+                var uniqueName = raw[(ltIndex + 1)..gtIndex].Trim();
+                return (
+                    null,
+                    string.IsNullOrWhiteSpace(displayName) ? null : displayName,
+                    string.IsNullOrWhiteSpace(uniqueName) ? null : uniqueName);
+            }
+
+            return (null, raw, null);
+        }
+
+        if (value.ValueKind != JsonValueKind.Object)
+        {
+            return (null, null, null);
+        }
+
+        string? id = null;
+        string? displayNameVal = null;
+        string? uniqueNameVal = null;
+
+        foreach (var prop in value.EnumerateObject())
+        {
+            if (prop.Value.ValueKind != JsonValueKind.String)
+            {
+                continue;
+            }
+
+            var str = prop.Value.GetString()?.Trim();
+            if (string.IsNullOrWhiteSpace(str))
+            {
+                continue;
+            }
+
+            if (prop.Name.Equals("id", StringComparison.OrdinalIgnoreCase))
+            {
+                id = str;
+            }
+            else if (prop.Name.Equals("displayName", StringComparison.OrdinalIgnoreCase))
+            {
+                displayNameVal = str;
+            }
+            else if (prop.Name.Equals("uniqueName", StringComparison.OrdinalIgnoreCase))
+            {
+                uniqueNameVal = str;
+            }
+        }
+
+        return (id, displayNameVal, uniqueNameVal);
     }
 
     private static string CreateErrorSnippet(string body)

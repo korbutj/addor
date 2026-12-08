@@ -57,7 +57,10 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
     private bool _soundEnabled = true;
     private string _customSoundPath = string.Empty;
     private bool _alertOnNewReviewerAssignment = true;
+    private bool _alertOnReviewerRemovalOrStatusChange = true;
     private bool _alertOnOwnedPrComments = true;
+    private bool _alertOnWorkItemAssignedToMe = true;
+    private bool _alertOnWorkItemReassignedAway = true;
     private bool _startWithWindows;
 
     private string _baselineOrganizationUrl = string.Empty;
@@ -69,7 +72,10 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
     private bool _baselineSoundEnabled = true;
     private string _baselineCustomSoundPath = string.Empty;
     private bool _baselineAlertOnNewReviewerAssignment = true;
+    private bool _baselineAlertOnReviewerRemovalOrStatusChange = true;
     private bool _baselineAlertOnOwnedPrComments = true;
+    private bool _baselineAlertOnWorkItemAssignedToMe = true;
+    private bool _baselineAlertOnWorkItemReassignedAway = true;
     private bool _baselineStartWithWindows;
     private bool _isLoadingConfig;
     private bool _hasChanges;
@@ -207,10 +213,28 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
         set => SetEditableProperty(ref _alertOnNewReviewerAssignment, value);
     }
 
+    public bool AlertOnReviewerRemovalOrStatusChange
+    {
+        get => _alertOnReviewerRemovalOrStatusChange;
+        set => SetEditableProperty(ref _alertOnReviewerRemovalOrStatusChange, value);
+    }
+
     public bool AlertOnOwnedPrComments
     {
         get => _alertOnOwnedPrComments;
         set => SetEditableProperty(ref _alertOnOwnedPrComments, value);
+    }
+
+    public bool AlertOnWorkItemAssignedToMe
+    {
+        get => _alertOnWorkItemAssignedToMe;
+        set => SetEditableProperty(ref _alertOnWorkItemAssignedToMe, value);
+    }
+
+    public bool AlertOnWorkItemReassignedAway
+    {
+        get => _alertOnWorkItemReassignedAway;
+        set => SetEditableProperty(ref _alertOnWorkItemReassignedAway, value);
     }
 
     public bool StartWithWindows
@@ -292,7 +316,10 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
             SoundEnabled = current.SoundEnabled;
             CustomSoundPath = current.CustomSoundPath ?? string.Empty;
             AlertOnNewReviewerAssignment = current.AlertOnNewReviewerAssignment;
+            AlertOnReviewerRemovalOrStatusChange = current.AlertOnReviewerRemovalOrStatusChange;
             AlertOnOwnedPrComments = current.AlertOnOwnedPrComments;
+            AlertOnWorkItemAssignedToMe = current.AlertOnWorkItemAssignedToMe;
+            AlertOnWorkItemReassignedAway = current.AlertOnWorkItemReassignedAway;
             StartWithWindows = current.StartWithWindows;
         }
         finally
@@ -447,7 +474,10 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
             ThemeMode = ThemeMode,
             StartWithWindows = StartWithWindows,
             AlertOnNewReviewerAssignment = AlertOnNewReviewerAssignment,
-            AlertOnOwnedPrComments = AlertOnOwnedPrComments
+            AlertOnReviewerRemovalOrStatusChange = AlertOnReviewerRemovalOrStatusChange,
+            AlertOnOwnedPrComments = AlertOnOwnedPrComments,
+            AlertOnWorkItemAssignedToMe = AlertOnWorkItemAssignedToMe,
+            AlertOnWorkItemReassignedAway = AlertOnWorkItemReassignedAway
         };
 
         var validation = _configService.Validate(candidate, allowEmptyOrganizationUrl: false);
@@ -529,7 +559,10 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
         _baselineSoundEnabled = _soundEnabled;
         _baselineCustomSoundPath = _customSoundPath;
         _baselineAlertOnNewReviewerAssignment = _alertOnNewReviewerAssignment;
+        _baselineAlertOnReviewerRemovalOrStatusChange = _alertOnReviewerRemovalOrStatusChange;
         _baselineAlertOnOwnedPrComments = _alertOnOwnedPrComments;
+        _baselineAlertOnWorkItemAssignedToMe = _alertOnWorkItemAssignedToMe;
+        _baselineAlertOnWorkItemReassignedAway = _alertOnWorkItemReassignedAway;
         _baselineStartWithWindows = _startWithWindows;
     }
 
@@ -545,7 +578,10 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
             _soundEnabled != _baselineSoundEnabled ||
             !string.Equals(_customSoundPath, _baselineCustomSoundPath, StringComparison.Ordinal) ||
             _alertOnNewReviewerAssignment != _baselineAlertOnNewReviewerAssignment ||
+            _alertOnReviewerRemovalOrStatusChange != _baselineAlertOnReviewerRemovalOrStatusChange ||
             _alertOnOwnedPrComments != _baselineAlertOnOwnedPrComments ||
+            _alertOnWorkItemAssignedToMe != _baselineAlertOnWorkItemAssignedToMe ||
+            _alertOnWorkItemReassignedAway != _baselineAlertOnWorkItemReassignedAway ||
             _startWithWindows != _baselineStartWithWindows;
     }
 

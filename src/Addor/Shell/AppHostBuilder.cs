@@ -26,7 +26,8 @@ public static class AppHostBuilder
         string? logDirectory = null,
         string? configFilePath = null,
         string? seenMentionsFilePath = null,
-        string? notificationStateFilePath = null)
+        string? notificationStateFilePath = null,
+        string? workItemAssignmentsFilePath = null)
     {
         var resolvedLogDirectory = string.IsNullOrWhiteSpace(logDirectory)
             ? AppPaths.DefaultLogsDirectory
@@ -40,6 +41,9 @@ public static class AppHostBuilder
         var resolvedNotificationStateFilePath = string.IsNullOrWhiteSpace(notificationStateFilePath)
             ? AppPaths.DefaultNotificationStateFilePath
             : notificationStateFilePath;
+        var resolvedWorkItemAssignmentsFilePath = string.IsNullOrWhiteSpace(workItemAssignmentsFilePath)
+            ? AppPaths.DefaultWorkItemAssignmentsFilePath
+            : workItemAssignmentsFilePath;
 
         return Host.CreateDefaultBuilder(args)
             .ConfigureLogging(logging =>
@@ -178,6 +182,11 @@ public static class AppHostBuilder
                         resolvedSeenMentionsFilePath,
                         sp.GetRequiredService<TimeProvider>(),
                         logger: sp.GetRequiredService<ILogger<JsonSeenMentionStore>>()));
+                services.AddSingleton<IWorkItemAssignmentStateStore>(sp =>
+                    new JsonWorkItemAssignmentStateStore(
+                        resolvedWorkItemAssignmentsFilePath,
+                        sp.GetRequiredService<TimeProvider>(),
+                        logger: sp.GetRequiredService<ILogger<JsonWorkItemAssignmentStateStore>>()));
                 services.AddSingleton<IRegistryRunKeyStore, WindowsRegistryRunKeyStore>();
                 services.AddSingleton<IStartupRegistrationService>(sp => new StartupRegistrationService(
                     sp.GetRequiredService<IRegistryRunKeyStore>(),

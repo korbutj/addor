@@ -14,6 +14,15 @@ public interface IWorkItemApiClient
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Executes a WIQL query for work items currently assigned to <c>@Me</c>, ordered by most recently changed.
+    /// </summary>
+    Task<IReadOnlyList<int>> QueryAssignedToMeWorkItemIdsAsync(
+        string organizationUrl,
+        string? project,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<int>>([]);
+
+    /// <summary>
     /// Fetches metadata in batches for the specified work item IDs.
     /// </summary>
     Task<IReadOnlyList<WorkItemMetadata>> GetWorkItemMetadataAsync(

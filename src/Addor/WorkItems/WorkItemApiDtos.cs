@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace Addor.WorkItems;
@@ -49,6 +50,9 @@ internal sealed record WorkItemDto
     [JsonPropertyName("id")]
     public int Id { get; init; }
 
+    [JsonPropertyName("rev")]
+    public int? Rev { get; init; }
+
     [JsonPropertyName("url")]
     public string? Url { get; init; }
 
@@ -64,6 +68,9 @@ internal sealed record WorkItemFieldsDto
     [JsonPropertyName("System.Id")]
     public int? SystemId { get; init; }
 
+    [JsonPropertyName("System.Rev")]
+    public int? Rev { get; init; }
+
     [JsonPropertyName("System.Title")]
     public string? Title { get; init; }
 
@@ -72,6 +79,18 @@ internal sealed record WorkItemFieldsDto
 
     [JsonPropertyName("System.TeamProject")]
     public string? TeamProject { get; init; }
+
+    [JsonPropertyName("System.AssignedTo")]
+    public JsonElement? AssignedTo { get; init; }
+
+    [JsonPropertyName("System.ChangedBy")]
+    public JsonElement? ChangedBy { get; init; }
+
+    [JsonPropertyName("System.ChangedDate")]
+    public DateTimeOffset? ChangedDate { get; init; }
+
+    [JsonPropertyName("System.State")]
+    public string? State { get; init; }
 }
 
 internal sealed record WorkItemLinksDto

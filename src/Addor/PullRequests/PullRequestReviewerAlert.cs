@@ -1,15 +1,32 @@
 namespace Addor.PullRequests;
 
 /// <summary>
-/// Represents an alert notifying the current user that they have been assigned as a reviewer
-/// on an active Azure DevOps pull request.
+/// Describes the type of reviewer membership transition detected on a pull request.
+/// </summary>
+public enum PullRequestReviewerChangeKind
+{
+    Assigned,
+    Readded,
+    Removed,
+    ChangedToRequired,
+    ChangedToOptional
+}
+
+/// <summary>
+/// Represents an alert notifying the current user that they have been assigned, re-added,
+/// removed, or had their required/optional status changed as a reviewer on an active Azure DevOps pull request.
 /// </summary>
 public sealed record PullRequestReviewerAlert
 {
     /// <summary>
-    /// Gets the deterministic deduplication key for the reviewer assignment alert.
+    /// Gets the deterministic deduplication key for the reviewer alert.
     /// </summary>
     public required string AlertKey { get; init; }
+
+    /// <summary>
+    /// Gets the type of reviewer transition represented by this alert.
+    /// </summary>
+    public PullRequestReviewerChangeKind ChangeKind { get; init; } = PullRequestReviewerChangeKind.Assigned;
 
     /// <summary>
     /// Gets the pull request ID.
@@ -80,5 +97,43 @@ public sealed record PullRequestReviewerAlert
         }
 
         return $"pr:{repositoryId.Trim()}:{pullRequestId}:reviewer:{userId:D}";
+    }
+
+    /// <summary>
+    /// Creates a deterministic key identifying a reviewer membership transition for a specific
+    /// pull request, user, change kind, and transition sequence.
+    /// </summary>
+    public static string CreateReviewerTransitionAlertKey(
+        string repositoryId,
+        int pullRequestId,
+        Guid userId,
+        PullRequestReviewerChangeKind changeKind,
+        int transitionSequence)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(repositoryId);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(pullRequestId);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(transitionSequence);
+
+        if (userId == Guid.Empty)
+        {
+            throw new ArgumentException("User ID must be a non-empty GUID.", nameof(userId));
+        }
+
+        if (changeKind == PullRequestReviewerChangeKind.Assigned && transitionSequence == 1)
+        {
+            return CreateReviewerAlertKey(repositoryId, pullRequestId, userId);
+        }
+
+        var kindSegment = changeKind switch
+        {
+            PullRequestReviewerChangeKind.Assigned => "assigned",
+            PullRequestReviewerChangeKind.Readded => "readded",
+            PullRequestReviewerChangeKind.Removed => "removed",
+            PullRequestReviewerChangeKind.ChangedToRequired => "required",
+            PullRequestReviewerChangeKind.ChangedToOptional => "optional",
+            _ => "changed"
+        };
+
+        return $"pr:{repositoryId.Trim()}:{pullRequestId}:reviewer:{userId:D}:{kindSegment}:{transitionSequence}";
     }
 }

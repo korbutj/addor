@@ -170,7 +170,19 @@ public sealed class WorkItemApiClientTests
             var errorPolicy = doc.RootElement.GetProperty("errorPolicy").GetString();
 
             Assert.Equal([1001, 1002], ids);
-            Assert.Equal<string>(["System.Id", "System.Title", "System.WorkItemType", "System.TeamProject"], fields);
+            Assert.Equal<string>(
+                [
+                    "System.Id",
+                    "System.Title",
+                    "System.WorkItemType",
+                    "System.TeamProject",
+                    "System.Rev",
+                    "System.AssignedTo",
+                    "System.ChangedBy",
+                    "System.ChangedDate",
+                    "System.State"
+                ],
+                fields);
             Assert.Equal("Omit", errorPolicy);
         }
 

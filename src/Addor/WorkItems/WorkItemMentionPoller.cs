@@ -22,6 +22,7 @@ public sealed class WorkItemMentionPoller : IWorkItemMentionPoller, IHostedServi
     private readonly IWorkItemApiClient _workItemApiClient;
     private readonly IWorkItemMentionExtractor _mentionExtractor;
     private readonly ISeenMentionStore _seenMentionStore;
+    private readonly IWorkItemAssignmentStateStore? _assignmentStateStore;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<WorkItemMentionPoller> _logger;
     private readonly PollingBackoffState _backoffState;
@@ -59,13 +60,15 @@ public sealed class WorkItemMentionPoller : IWorkItemMentionPoller, IHostedServi
         TimeProvider? timeProvider = null,
         ILogger<WorkItemMentionPoller>? logger = null,
         PollingBackoffState? backoffState = null,
-        IPollingHealthReporter? healthReporter = null)
+        IPollingHealthReporter? healthReporter = null,
+        IWorkItemAssignmentStateStore? assignmentStateStore = null)
     {
         _configService = configService ?? throw new ArgumentNullException(nameof(configService));
         _userIdentityService = userIdentityService ?? throw new ArgumentNullException(nameof(userIdentityService));
         _workItemApiClient = workItemApiClient ?? throw new ArgumentNullException(nameof(workItemApiClient));
         _mentionExtractor = mentionExtractor ?? throw new ArgumentNullException(nameof(mentionExtractor));
         _seenMentionStore = seenMentionStore ?? throw new ArgumentNullException(nameof(seenMentionStore));
+        _assignmentStateStore = assignmentStateStore;
         _timeProvider = timeProvider ?? TimeProvider.System;
         _logger = logger ?? NullLogger<WorkItemMentionPoller>.Instance;
         _backoffState = backoffState ?? new PollingBackoffState();
@@ -205,6 +208,8 @@ public sealed class WorkItemMentionPoller : IWorkItemMentionPoller, IHostedServi
     }
 
     public event EventHandler<WorkItemMentionsDetectedEventArgs>? MentionsDetected;
+
+    public event EventHandler<WorkItemAssignmentAlertsDetectedEventArgs>? AssignmentAlertsDetected;
 
     public event EventHandler<WorkItemPollCompletedEventArgs>? PollCompleted;
 
@@ -795,8 +800,12 @@ public sealed class WorkItemMentionPoller : IWorkItemMentionPoller, IHostedServi
             }
 
             var allKeys = discoveredMentions.Select(m => m.MentionKey).ToArray();
+            var mentionsSeeded = false;
+            WorkItemMention[] emittedMentions = [];
+
             if (!_seenMentionStore.IsInitialized)
             {
+                mentionsSeeded = true;
                 if (allKeys.Length > 0)
                 {
                     _seenMentionStore.MarkSeen(allKeys);
@@ -810,7 +819,29 @@ public sealed class WorkItemMentionPoller : IWorkItemMentionPoller, IHostedServi
                     "First-run work item mention seeding completed: seeded {SeededCount} mention(s) across {WorkItemCount} work item(s) with 0 alerts emitted.",
                     allKeys.Length,
                     workItemsScanned);
+            }
+            else
+            {
+                var unseenKeys = _seenMentionStore.FilterUnseen(allKeys);
+                if (unseenKeys.Count > 0)
+                {
+                    var unseenKeySet = new HashSet<string>(unseenKeys, StringComparer.OrdinalIgnoreCase);
+                    emittedMentions = discoveredMentions
+                        .Where(m => unseenKeySet.Contains(m.MentionKey))
+                        .ToArray();
 
+                    _seenMentionStore.MarkSeen(emittedMentions.Select(m => m.MentionKey));
+                    RaiseMentionsDetected(emittedMentions, _timeProvider.GetUtcNow());
+                }
+            }
+
+            var emittedAssignmentAlerts = await PollWorkItemAssignmentsAsync(
+                config,
+                identity,
+                cancellationToken).ConfigureAwait(false);
+
+            if (mentionsSeeded)
+            {
                 return new WorkItemPollResult
                 {
                     Outcome = WorkItemPollOutcome.Seeded,
@@ -819,29 +850,18 @@ public sealed class WorkItemMentionPoller : IWorkItemMentionPoller, IHostedServi
                     WorkItemsScanned = workItemsScanned,
                     CommentsScanned = commentsScanned,
                     MentionsDiscovered = discoveredMentions.Count,
-                    EmittedMentions = []
+                    EmittedMentions = [],
+                    EmittedAssignmentAlerts = emittedAssignmentAlerts
                 };
             }
 
-            var unseenKeys = _seenMentionStore.FilterUnseen(allKeys);
-            WorkItemMention[] emittedMentions = [];
-            if (unseenKeys.Count > 0)
-            {
-                var unseenKeySet = new HashSet<string>(unseenKeys, StringComparer.OrdinalIgnoreCase);
-                emittedMentions = discoveredMentions
-                    .Where(m => unseenKeySet.Contains(m.MentionKey))
-                    .ToArray();
-
-                _seenMentionStore.MarkSeen(emittedMentions.Select(m => m.MentionKey));
-                RaiseMentionsDetected(emittedMentions, _timeProvider.GetUtcNow());
-            }
-
             _logger.LogDebug(
-                "Work item poll succeeded: scanned {WorkItemCount} work item(s), {CommentCount} comment(s), discovered {DiscoveredCount} mention(s), emitted {EmittedCount} new mention(s).",
+                "Work item poll succeeded: scanned {WorkItemCount} work item(s), {CommentCount} comment(s), discovered {DiscoveredCount} mention(s), emitted {EmittedCount} new mention(s), emitted {AssignmentAlertCount} assignment alert(s).",
                 workItemsScanned,
                 commentsScanned,
                 discoveredMentions.Count,
-                emittedMentions.Length);
+                emittedMentions.Length,
+                emittedAssignmentAlerts.Length);
 
             return new WorkItemPollResult
             {
@@ -851,7 +871,8 @@ public sealed class WorkItemMentionPoller : IWorkItemMentionPoller, IHostedServi
                 WorkItemsScanned = workItemsScanned,
                 CommentsScanned = commentsScanned,
                 MentionsDiscovered = discoveredMentions.Count,
-                EmittedMentions = emittedMentions
+                EmittedMentions = emittedMentions,
+                EmittedAssignmentAlerts = emittedAssignmentAlerts
             };
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -888,6 +909,115 @@ public sealed class WorkItemMentionPoller : IWorkItemMentionPoller, IHostedServi
                 "Work item poll failed transiently; will retry on the next polling interval.");
             return CreateFailedResult(startedAt, workItemsScanned, commentsScanned, ex);
         }
+    }
+
+    private async Task<WorkItemAssignmentAlert[]> PollWorkItemAssignmentsAsync(
+        AppConfig config,
+        AzdoUserIdentity identity,
+        CancellationToken cancellationToken)
+    {
+        if (_assignmentStateStore is null
+            || (!config.AlertOnWorkItemAssignedToMe && !config.AlertOnWorkItemReassignedAway))
+        {
+            return [];
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var assignedIds = await CollectAssignedToMeWorkItemIdsAsync(
+            config.OrganizationUrl,
+            config.Projects,
+            cancellationToken).ConfigureAwait(false);
+
+        IReadOnlyList<WorkItemMetadata> assignedMetadata = assignedIds.Count > 0
+            ? await _workItemApiClient
+                .GetWorkItemMetadataAsync(config.OrganizationUrl, null, assignedIds, cancellationToken)
+                .ConfigureAwait(false)
+            : [];
+
+        IReadOnlyList<WorkItemMetadata> verifiedMissingMetadata = [];
+        if (_assignmentStateStore.IsInitialized)
+        {
+            var assignedIdSet = new HashSet<int>(assignedIds);
+            var missingTrackedIds = _assignmentStateStore.GetTrackedWorkItemIds()
+                .Where(id => !assignedIdSet.Contains(id))
+                .ToList();
+
+            if (missingTrackedIds.Count > 0)
+            {
+                verifiedMissingMetadata = await _workItemApiClient
+                    .GetWorkItemMetadataAsync(config.OrganizationUrl, null, missingTrackedIds, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+        }
+
+        var detectedAlerts = _assignmentStateStore.Reconcile(
+            assignedMetadata,
+            verifiedMissingMetadata,
+            identity,
+            config.OrganizationUrl);
+
+        if (detectedAlerts.Count == 0)
+        {
+            return [];
+        }
+
+        var filteredAlerts = detectedAlerts
+            .Where(alert => alert.ChangeKind == WorkItemAssignmentChangeKind.AssignedToMe
+                ? config.AlertOnWorkItemAssignedToMe
+                : config.AlertOnWorkItemReassignedAway)
+            .ToArray();
+
+        if (filteredAlerts.Length > 0)
+        {
+            RaiseAssignmentAlertsDetected(filteredAlerts, _timeProvider.GetUtcNow());
+        }
+
+        return filteredAlerts;
+    }
+
+    private async Task<List<int>> CollectAssignedToMeWorkItemIdsAsync(
+        string organizationUrl,
+        IReadOnlyList<string> configuredProjects,
+        CancellationToken cancellationToken)
+    {
+        var normalizedProjects = NormalizeProjects(configuredProjects);
+        var distinctIds = new List<int>();
+        var seenIds = new HashSet<int>();
+
+        if (normalizedProjects.Count == 0)
+        {
+            var ids = await _workItemApiClient
+                .QueryAssignedToMeWorkItemIdsAsync(organizationUrl, null, cancellationToken)
+                .ConfigureAwait(false);
+
+            foreach (var id in ids)
+            {
+                if (id > 0 && seenIds.Add(id))
+                {
+                    distinctIds.Add(id);
+                }
+            }
+
+            return distinctIds;
+        }
+
+        foreach (var project in normalizedProjects)
+        {
+            var ids = await _workItemApiClient
+                .QueryAssignedToMeWorkItemIdsAsync(organizationUrl, project, cancellationToken)
+                .ConfigureAwait(false);
+
+            foreach (var id in ids)
+            {
+                if (id > 0 && seenIds.Add(id))
+                {
+                    distinctIds.Add(id);
+                }
+            }
+        }
+
+        return distinctIds;
     }
 
     private async Task<(List<int> DistinctIds, Dictionary<int, string?> FallbackProjectsById)> CollectWorkItemIdsAsync(
@@ -1018,6 +1148,26 @@ public sealed class WorkItemMentionPoller : IWorkItemMentionPoller, IHostedServi
         catch (Exception ex)
         {
             _logger.LogError(ex, "Unhandled exception from WorkItemMentionPoller.MentionsDetected subscriber.");
+        }
+    }
+
+    private void RaiseAssignmentAlertsDetected(
+        IReadOnlyList<WorkItemAssignmentAlert> alerts,
+        DateTimeOffset detectedAtUtc)
+    {
+        var handler = AssignmentAlertsDetected;
+        if (handler is null)
+        {
+            return;
+        }
+
+        try
+        {
+            handler.Invoke(this, new WorkItemAssignmentAlertsDetectedEventArgs(alerts, detectedAtUtc));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Unhandled exception from WorkItemMentionPoller.AssignmentAlertsDetected subscriber.");
         }
     }
 

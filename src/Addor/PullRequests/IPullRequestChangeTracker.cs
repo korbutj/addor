@@ -173,8 +173,9 @@ public interface IPullRequestChangeTracker
         bool alertOnOwnedPrComments = false);
 
     /// <summary>
-    /// Evaluates active pull requests to detect newly assigned reviewer entries for the current user,
-    /// seeding baseline assignments on cold start or returning newly unseen alerts when enabled.
+    /// Evaluates active pull requests to detect reviewer assignments, re-additions, removals,
+    /// and optional/required status changes for the current user, seeding baseline state on cold start
+    /// or returning newly unseen alerts when enabled.
     /// </summary>
     /// <param name="activePullRequests">The currently active pull requests.</param>
     /// <param name="currentUserId">The signed-in user's Azure DevOps identity ID.</param>
@@ -183,7 +184,10 @@ public interface IPullRequestChangeTracker
     /// <see langword="true"/> to seed discovered reviewer assignments silently without emitting alerts; otherwise <see langword="false"/>.
     /// </param>
     /// <param name="alertEnabled">
-    /// <see langword="true"/> when reviewer assignment alerting is enabled; otherwise <see langword="false"/>.
+    /// <see langword="true"/> when reviewer assignment/re-addition alerting is enabled; otherwise <see langword="false"/>.
+    /// </param>
+    /// <param name="alertOnRemovalOrStatusChange">
+    /// <see langword="true"/> when reviewer removal and required/optional status-change alerting is enabled; otherwise <see langword="false"/>.
     /// </param>
     /// <returns>The newly unseen reviewer alerts to emit, or an empty list on cold start or when disabled.</returns>
     IReadOnlyList<PullRequestReviewerAlert> ProcessReviewerAssignments(
@@ -191,7 +195,8 @@ public interface IPullRequestChangeTracker
         Guid currentUserId,
         string organizationUrl,
         bool isColdStartSeed,
-        bool alertEnabled);
+        bool alertEnabled,
+        bool alertOnRemovalOrStatusChange = false);
 
     /// <summary>
     /// Marks the pull request cold-start baseline as initialized in the shared seen-mention store.

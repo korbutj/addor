@@ -27,7 +27,13 @@ public sealed record AppConfig
 
     public bool AlertOnNewReviewerAssignment { get; init; } = true;
 
+    public bool AlertOnReviewerRemovalOrStatusChange { get; init; } = true;
+
     public bool AlertOnOwnedPrComments { get; init; } = true;
+
+    public bool AlertOnWorkItemAssignedToMe { get; init; } = true;
+
+    public bool AlertOnWorkItemReassignedAway { get; init; } = true;
 
     public ThemeMode ThemeMode { get; init; } = ThemeMode.System;
 
@@ -57,7 +63,10 @@ public sealed record AppConfig
             && NotificationMode == other.NotificationMode
             && StartWithWindows == other.StartWithWindows
             && AlertOnNewReviewerAssignment == other.AlertOnNewReviewerAssignment
+            && AlertOnReviewerRemovalOrStatusChange == other.AlertOnReviewerRemovalOrStatusChange
             && AlertOnOwnedPrComments == other.AlertOnOwnedPrComments
+            && AlertOnWorkItemAssignedToMe == other.AlertOnWorkItemAssignedToMe
+            && AlertOnWorkItemReassignedAway == other.AlertOnWorkItemReassignedAway
             && ThemeMode == other.ThemeMode;
     }
 
@@ -77,7 +86,10 @@ public sealed record AppConfig
         hash.Add(NotificationMode);
         hash.Add(StartWithWindows);
         hash.Add(AlertOnNewReviewerAssignment);
+        hash.Add(AlertOnReviewerRemovalOrStatusChange);
         hash.Add(AlertOnOwnedPrComments);
+        hash.Add(AlertOnWorkItemAssignedToMe);
+        hash.Add(AlertOnWorkItemReassignedAway);
         hash.Add(ThemeMode);
         return hash.ToHashCode();
     }

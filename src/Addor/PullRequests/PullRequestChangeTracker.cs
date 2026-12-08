@@ -28,6 +28,7 @@ public sealed class PullRequestChangeTracker : IPullRequestChangeTracker
     private readonly Dictionary<ThreadKey, DateTimeOffset> _threadHighWaterMarks = new();
     private readonly Dictionary<ThreadKey, DateTimeOffset> _ownedCommentThreadHighWaterMarks = new();
     private readonly Dictionary<PullRequestKey, DateTimeOffset> _prHighWaterMarks = new();
+    private readonly Dictionary<PullRequestKey, ReviewerMembershipState> _reviewerMembershipStates = new();
 
     /// <summary>
     /// Initializes a new instance of the <see cref="PullRequestChangeTracker"/> class.
@@ -303,7 +304,8 @@ public sealed class PullRequestChangeTracker : IPullRequestChangeTracker
         Guid currentUserId,
         string organizationUrl,
         bool isColdStartSeed,
-        bool alertEnabled)
+        bool alertEnabled,
+        bool alertOnRemovalOrStatusChange = false)
     {
         ArgumentNullException.ThrowIfNull(activePullRequests);
         ArgumentException.ThrowIfNullOrWhiteSpace(organizationUrl);
@@ -313,76 +315,234 @@ public sealed class PullRequestChangeTracker : IPullRequestChangeTracker
             throw new ArgumentException("Current user ID must be a non-empty GUID.", nameof(currentUserId));
         }
 
-        if (!alertEnabled && !isColdStartSeed)
+        if (!alertEnabled && !alertOnRemovalOrStatusChange && !isColdStartSeed)
         {
             return [];
         }
 
         var discoveredAlerts = new List<PullRequestReviewerAlert>();
-        var seenAlertKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var seedKeys = new List<string>();
+        var seenPrKeys = new HashSet<PullRequestKey>();
 
-        foreach (var pr in activePullRequests)
+        lock (_syncRoot)
         {
-            if (pr is null || pr.PullRequestId <= 0 || string.IsNullOrWhiteSpace(pr.RepositoryId) || pr.Reviewers is null)
+            foreach (var pr in activePullRequests)
             {
-                continue;
-            }
-
-            PullRequestReviewer? matchedReviewer = null;
-            foreach (var reviewer in pr.Reviewers)
-            {
-                if (reviewer is null || string.IsNullOrWhiteSpace(reviewer.Id))
+                if (pr is null || pr.PullRequestId <= 0 || string.IsNullOrWhiteSpace(pr.RepositoryId))
                 {
                     continue;
                 }
 
-                if (Guid.TryParse(reviewer.Id, out var reviewerId) && reviewerId == currentUserId)
+                var normalizedRepoId = pr.RepositoryId.Trim();
+                var prKey = new PullRequestKey(normalizedRepoId, pr.PullRequestId);
+                if (!seenPrKeys.Add(prKey))
                 {
-                    matchedReviewer = reviewer;
-                    break;
+                    continue;
+                }
+
+                PullRequestReviewer? matchedReviewer = null;
+                if (pr.Reviewers is not null)
+                {
+                    foreach (var reviewer in pr.Reviewers)
+                    {
+                        if (reviewer is null || string.IsNullOrWhiteSpace(reviewer.Id))
+                        {
+                            continue;
+                        }
+
+                        if (Guid.TryParse(reviewer.Id, out var reviewerId) && reviewerId == currentUserId)
+                        {
+                            matchedReviewer = reviewer;
+                            break;
+                        }
+                    }
+                }
+
+                var isCurrentlyAssigned = matchedReviewer is not null;
+                var isCurrentlyRequired = matchedReviewer?.IsRequired ?? false;
+
+                if (isColdStartSeed)
+                {
+                    _reviewerMembershipStates[prKey] = new ReviewerMembershipState(
+                        IsAssigned: isCurrentlyAssigned,
+                        IsRequired: isCurrentlyRequired,
+                        TransitionCount: isCurrentlyAssigned ? 1 : 0,
+                        InitialAssignmentAlerted: isCurrentlyAssigned);
+
+                    if (isCurrentlyAssigned)
+                    {
+                        seedKeys.Add(PullRequestReviewerAlert.CreateReviewerAlertKey(normalizedRepoId, pr.PullRequestId, currentUserId));
+                    }
+
+                    continue;
+                }
+
+                if (!_reviewerMembershipStates.TryGetValue(prKey, out var previous))
+                {
+                    if (isCurrentlyAssigned)
+                    {
+                        _reviewerMembershipStates[prKey] = new ReviewerMembershipState(
+                            IsAssigned: true,
+                            IsRequired: isCurrentlyRequired,
+                            TransitionCount: 1,
+                            InitialAssignmentAlerted: alertEnabled);
+
+                        if (alertEnabled)
+                        {
+                            var alertKey = PullRequestReviewerAlert.CreateReviewerTransitionAlertKey(
+                                normalizedRepoId,
+                                pr.PullRequestId,
+                                currentUserId,
+                                PullRequestReviewerChangeKind.Assigned,
+                                transitionSequence: 1);
+
+                            discoveredAlerts.Add(CreateReviewerAlert(
+                                pr,
+                                normalizedRepoId,
+                                alertKey,
+                                PullRequestReviewerChangeKind.Assigned,
+                                isCurrentlyRequired,
+                                organizationUrl));
+                        }
+                    }
+                    else
+                    {
+                        _reviewerMembershipStates[prKey] = new ReviewerMembershipState(
+                            IsAssigned: false,
+                            IsRequired: false,
+                            TransitionCount: 0,
+                            InitialAssignmentAlerted: false);
+                    }
+
+                    continue;
+                }
+
+                if (!previous.IsAssigned && isCurrentlyAssigned)
+                {
+                    var nextTransition = previous.TransitionCount + 1;
+                    var changeKind = previous.TransitionCount > 0
+                        ? PullRequestReviewerChangeKind.Readded
+                        : PullRequestReviewerChangeKind.Assigned;
+
+                    _reviewerMembershipStates[prKey] = new ReviewerMembershipState(
+                        IsAssigned: true,
+                        IsRequired: isCurrentlyRequired,
+                        TransitionCount: nextTransition,
+                        InitialAssignmentAlerted: alertEnabled);
+
+                    if (alertEnabled)
+                    {
+                        var alertKey = PullRequestReviewerAlert.CreateReviewerTransitionAlertKey(
+                            normalizedRepoId,
+                            pr.PullRequestId,
+                            currentUserId,
+                            changeKind,
+                            nextTransition);
+
+                        discoveredAlerts.Add(CreateReviewerAlert(
+                            pr,
+                            normalizedRepoId,
+                            alertKey,
+                            changeKind,
+                            isCurrentlyRequired,
+                            organizationUrl));
+                    }
+                }
+                else if (previous.IsAssigned && !isCurrentlyAssigned)
+                {
+                    var nextTransition = previous.TransitionCount + 1;
+                    _reviewerMembershipStates[prKey] = new ReviewerMembershipState(
+                        IsAssigned: false,
+                        IsRequired: false,
+                        TransitionCount: nextTransition,
+                        InitialAssignmentAlerted: false);
+
+                    if (alertOnRemovalOrStatusChange)
+                    {
+                        var alertKey = PullRequestReviewerAlert.CreateReviewerTransitionAlertKey(
+                            normalizedRepoId,
+                            pr.PullRequestId,
+                            currentUserId,
+                            PullRequestReviewerChangeKind.Removed,
+                            nextTransition);
+
+                        discoveredAlerts.Add(CreateReviewerAlert(
+                            pr,
+                            normalizedRepoId,
+                            alertKey,
+                            PullRequestReviewerChangeKind.Removed,
+                            isRequiredReviewer: false,
+                            organizationUrl));
+                    }
+                }
+                else if (previous.IsAssigned && isCurrentlyAssigned && previous.IsRequired != isCurrentlyRequired)
+                {
+                    var nextTransition = previous.TransitionCount + 1;
+                    var changeKind = isCurrentlyRequired
+                        ? PullRequestReviewerChangeKind.ChangedToRequired
+                        : PullRequestReviewerChangeKind.ChangedToOptional;
+
+                    _reviewerMembershipStates[prKey] = new ReviewerMembershipState(
+                        IsAssigned: true,
+                        IsRequired: isCurrentlyRequired,
+                        TransitionCount: nextTransition,
+                        InitialAssignmentAlerted: previous.InitialAssignmentAlerted);
+
+                    if (alertOnRemovalOrStatusChange)
+                    {
+                        var alertKey = PullRequestReviewerAlert.CreateReviewerTransitionAlertKey(
+                            normalizedRepoId,
+                            pr.PullRequestId,
+                            currentUserId,
+                            changeKind,
+                            nextTransition);
+
+                        discoveredAlerts.Add(CreateReviewerAlert(
+                            pr,
+                            normalizedRepoId,
+                            alertKey,
+                            changeKind,
+                            isCurrentlyRequired,
+                            organizationUrl));
+                    }
+                }
+                else if (previous.IsAssigned && isCurrentlyAssigned && !previous.InitialAssignmentAlerted && alertEnabled)
+                {
+                    _reviewerMembershipStates[prKey] = previous with { InitialAssignmentAlerted = true };
+
+                    var changeKind = previous.TransitionCount > 1
+                        ? PullRequestReviewerChangeKind.Readded
+                        : PullRequestReviewerChangeKind.Assigned;
+                    var alertKey = PullRequestReviewerAlert.CreateReviewerTransitionAlertKey(
+                        normalizedRepoId,
+                        pr.PullRequestId,
+                        currentUserId,
+                        changeKind,
+                        Math.Max(1, previous.TransitionCount));
+
+                    discoveredAlerts.Add(CreateReviewerAlert(
+                        pr,
+                        normalizedRepoId,
+                        alertKey,
+                        changeKind,
+                        isCurrentlyRequired,
+                        organizationUrl));
                 }
             }
-
-            if (matchedReviewer is null)
-            {
-                continue;
-            }
-
-            var normalizedRepoId = pr.RepositoryId.Trim();
-            var alertKey = PullRequestReviewerAlert.CreateReviewerAlertKey(normalizedRepoId, pr.PullRequestId, currentUserId);
-            if (!seenAlertKeys.Add(alertKey))
-            {
-                continue;
-            }
-
-            discoveredAlerts.Add(new PullRequestReviewerAlert
-            {
-                AlertKey = alertKey,
-                PullRequestId = pr.PullRequestId,
-                RepositoryId = normalizedRepoId,
-                RepositoryName = pr.RepositoryName?.Trim() ?? string.Empty,
-                ProjectName = pr.ProjectName?.Trim() ?? string.Empty,
-                PullRequestTitle = pr.Title?.Trim() ?? string.Empty,
-                CreatorDisplayName = string.IsNullOrWhiteSpace(pr.CreatedByDisplayName)
-                    ? "Unknown"
-                    : pr.CreatedByDisplayName.Trim(),
-                CreatorUniqueName = string.IsNullOrWhiteSpace(pr.CreatedByUniqueName)
-                    ? null
-                    : pr.CreatedByUniqueName.Trim(),
-                PullRequestCreatedAt = pr.CreationDate,
-                IsRequiredReviewer = matchedReviewer.IsRequired,
-                DeepLinkUrl = PullRequestMentionExtractor.FormatPullRequestDeepLink(organizationUrl, pr)
-            });
-        }
-
-        if (discoveredAlerts.Count == 0)
-        {
-            return [];
         }
 
         if (isColdStartSeed)
         {
-            _seenMentionStore.MarkSeen(discoveredAlerts.Select(a => a.AlertKey));
+            if (seedKeys.Count > 0)
+            {
+                _seenMentionStore.MarkSeen(seedKeys);
+            }
+
+            return [];
+        }
+
+        if (discoveredAlerts.Count == 0)
+        {
             return [];
         }
 
@@ -409,6 +569,35 @@ public sealed class PullRequestChangeTracker : IPullRequestChangeTracker
         }
 
         return newAlerts;
+    }
+
+    private static PullRequestReviewerAlert CreateReviewerAlert(
+        PullRequestInfo pr,
+        string normalizedRepoId,
+        string alertKey,
+        PullRequestReviewerChangeKind changeKind,
+        bool isRequiredReviewer,
+        string organizationUrl)
+    {
+        return new PullRequestReviewerAlert
+        {
+            AlertKey = alertKey,
+            ChangeKind = changeKind,
+            PullRequestId = pr.PullRequestId,
+            RepositoryId = normalizedRepoId,
+            RepositoryName = pr.RepositoryName?.Trim() ?? string.Empty,
+            ProjectName = pr.ProjectName?.Trim() ?? string.Empty,
+            PullRequestTitle = pr.Title?.Trim() ?? string.Empty,
+            CreatorDisplayName = string.IsNullOrWhiteSpace(pr.CreatedByDisplayName)
+                ? "Unknown"
+                : pr.CreatedByDisplayName.Trim(),
+            CreatorUniqueName = string.IsNullOrWhiteSpace(pr.CreatedByUniqueName)
+                ? null
+                : pr.CreatedByUniqueName.Trim(),
+            PullRequestCreatedAt = pr.CreationDate,
+            IsRequiredReviewer = isRequiredReviewer,
+            DeepLinkUrl = PullRequestMentionExtractor.FormatPullRequestDeepLink(organizationUrl, pr)
+        };
     }
 
     /// <inheritdoc />
@@ -450,6 +639,18 @@ public sealed class PullRequestChangeTracker : IPullRequestChangeTracker
                 foreach (var key in inactivePrKeys)
                 {
                     _prHighWaterMarks.Remove(key);
+                }
+            }
+
+            if (_reviewerMembershipStates.Count > 0)
+            {
+                var inactiveReviewerKeys = _reviewerMembershipStates.Keys
+                    .Where(key => !activeSet.Contains(key))
+                    .ToList();
+
+                foreach (var key in inactiveReviewerKeys)
+                {
+                    _reviewerMembershipStates.Remove(key);
                 }
             }
 
@@ -652,6 +853,12 @@ public sealed class PullRequestChangeTracker : IPullRequestChangeTracker
             highWaterMarks.Remove(key);
         }
     }
+
+    private readonly record struct ReviewerMembershipState(
+        bool IsAssigned,
+        bool IsRequired,
+        int TransitionCount,
+        bool InitialAssignmentAlerted);
 
     private readonly record struct PullRequestKey(string RepositoryId, int PullRequestId)
     {

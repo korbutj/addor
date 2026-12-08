@@ -139,13 +139,14 @@ public sealed class MentionNotificationViewModel : INotifyPropertyChanged
     public string SourceBadgeText => SourceKind switch
     {
         NotificationSourceKind.WorkItem => "Work Item",
+        NotificationSourceKind.WorkItemAssignment => "Assignment",
         NotificationSourceKind.PullRequest => "PR",
         NotificationSourceKind.PullRequestReviewer => "PR Review",
         NotificationSourceKind.OwnedPullRequestComment => "PR Comment",
         _ => "Notification"
     };
 
-    public string ItemReference => SourceKind == NotificationSourceKind.WorkItem
+    public string ItemReference => SourceKind is NotificationSourceKind.WorkItem or NotificationSourceKind.WorkItemAssignment
         ? $"#{ItemId}"
         : $"PR #{ItemId}";
 

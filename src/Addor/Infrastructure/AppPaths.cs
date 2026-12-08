@@ -19,6 +19,9 @@ public static class AppPaths
     public static string DefaultSeenMentionsFilePath =>
         Path.Combine(DefaultAppDataDirectory, "seen-mentions.json");
 
+    public static string DefaultWorkItemAssignmentsFilePath =>
+        Path.Combine(DefaultAppDataDirectory, "work-item-assignments-state.json");
+
     public static string DefaultNotificationStateFilePath =>
         Path.Combine(DefaultAppDataDirectory, "notifications-state.json");
 }

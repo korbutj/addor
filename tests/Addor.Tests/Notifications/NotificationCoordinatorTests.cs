@@ -173,6 +173,43 @@ public sealed class NotificationCoordinatorTests
         }
     }
 
+    [Fact]
+    public async Task Coordinator_ForwardsWorkItemAssignmentAlertsToNotificationServiceAndDispatcher()
+    {
+        var store = new InMemoryStateStore();
+        var notificationService = new NotificationService(store, new StubBrowserLauncher(), TimeProvider.System, new InlineDispatcher());
+        var dispatcher = new RecordingNotificationDispatcher();
+        var tray = new StubTrayController();
+        var wiPoller = new StubWorkItemPoller();
+        var prPoller = new StubPullRequestPoller();
+
+        using var coordinator = new NotificationCoordinator(notificationService, dispatcher, tray, wiPoller, prPoller);
+        await coordinator.StartAsync(CancellationToken.None);
+
+        wiPoller.RaiseAssignmentAlerts(new WorkItemAssignmentAlert
+        {
+            AlertKey = "wi:88:assign:2",
+            ChangeKind = WorkItemAssignmentChangeKind.AssignedToMe,
+            WorkItemId = 88,
+            Revision = 2,
+            WorkItemType = "Task",
+            Title = "Wire assignment alerts",
+            Project = "Core",
+            ChangedByDisplayName = "Bob Smith",
+            ChangedAt = DateTimeOffset.UtcNow,
+            DeepLinkUrl = "https://dev.azure.com/contoso/Core/_workitems/edit/88"
+        });
+
+        var dispatched = Assert.Single(dispatcher.DispatchedMentions);
+        Assert.Equal("wi:88:assign:2", dispatched.Id);
+        Assert.Equal(NotificationSourceKind.WorkItemAssignment, dispatched.SourceKind);
+        Assert.Equal("Assignment", dispatched.SourceBadgeText);
+        Assert.Equal("#88", dispatched.ItemReference);
+        Assert.Equal("Assigned to you", dispatched.Snippet);
+
+        await coordinator.StopAsync(CancellationToken.None);
+    }
+
     private sealed class InMemoryStateStore : INotificationStateStore
     {
         private List<NotificationStateEntry> _entries = [];
@@ -232,6 +269,7 @@ public sealed class NotificationCoordinatorTests
         public bool IsRunning => false;
         public bool IsPolling => false;
         public event EventHandler<WorkItemMentionsDetectedEventArgs>? MentionsDetected;
+        public event EventHandler<WorkItemAssignmentAlertsDetectedEventArgs>? AssignmentAlertsDetected;
         public event EventHandler<WorkItemPollCompletedEventArgs>? PollCompleted { add { } remove { } }
         public Task<WorkItemPollResult> PollOnceAsync(CancellationToken cancellationToken = default) =>
             Task.FromResult(new WorkItemPollResult
@@ -244,6 +282,8 @@ public sealed class NotificationCoordinatorTests
         public Task StopAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
         public void RaiseMentions(params WorkItemMention[] mentions) =>
             MentionsDetected?.Invoke(this, new WorkItemMentionsDetectedEventArgs(mentions, DateTimeOffset.UtcNow));
+        public void RaiseAssignmentAlerts(params WorkItemAssignmentAlert[] alerts) =>
+            AssignmentAlertsDetected?.Invoke(this, new WorkItemAssignmentAlertsDetectedEventArgs(alerts, DateTimeOffset.UtcNow));
     }
 
     private sealed class StubPullRequestPoller : IPullRequestPollingService

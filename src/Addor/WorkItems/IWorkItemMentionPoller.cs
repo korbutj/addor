@@ -32,6 +32,8 @@ public sealed record WorkItemPollResult
 
     public IReadOnlyList<WorkItemMention> EmittedMentions { get; init; } = [];
 
+    public IReadOnlyList<WorkItemAssignmentAlert> EmittedAssignmentAlerts { get; init; } = [];
+
     public Exception? Error { get; init; }
 
     public bool IsFirstRunSeed => Outcome == WorkItemPollOutcome.Seeded;
@@ -45,6 +47,18 @@ public sealed class WorkItemMentionsDetectedEventArgs(
     DateTimeOffset detectedAtUtc) : EventArgs
 {
     public IReadOnlyList<WorkItemMention> Mentions { get; } = mentions;
+
+    public DateTimeOffset DetectedAtUtc { get; } = detectedAtUtc;
+}
+
+/// <summary>
+/// Event arguments raised when work item assignment or reassignment changes are detected.
+/// </summary>
+public sealed class WorkItemAssignmentAlertsDetectedEventArgs(
+    IReadOnlyList<WorkItemAssignmentAlert> alerts,
+    DateTimeOffset detectedAtUtc) : EventArgs
+{
+    public IReadOnlyList<WorkItemAssignmentAlert> Alerts { get; } = alerts;
 
     public DateTimeOffset DetectedAtUtc { get; } = detectedAtUtc;
 }
@@ -67,6 +81,8 @@ public interface IWorkItemMentionPoller
     bool IsPolling { get; }
 
     event EventHandler<WorkItemMentionsDetectedEventArgs>? MentionsDetected;
+
+    event EventHandler<WorkItemAssignmentAlertsDetectedEventArgs>? AssignmentAlertsDetected;
 
     event EventHandler<WorkItemPollCompletedEventArgs>? PollCompleted;
 
