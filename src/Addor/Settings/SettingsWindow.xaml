@@ -5,10 +5,10 @@
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         mc:Ignorable="d"
         Title="Addor Settings"
-        Width="560"
-        MinWidth="460"
-        SizeToContent="Height"
-        MaxHeight="780"
+        Width="780"
+        Height="600"
+        MinWidth="680"
+        MinHeight="480"
         WindowStartupLocation="CenterScreen"
         ResizeMode="CanResize"
         UseLayoutRounding="True"
@@ -381,321 +381,529 @@
         </Style>
     </Window.Resources>
 
-    <ScrollViewer VerticalScrollBarVisibility="Auto">
-        <StackPanel Margin="20,18,20,20">
-            <TextBlock Text="Azure DevOps &amp; Notification Settings"
-                       FontSize="16"
-                       FontWeight="SemiBold"
-                       Foreground="{DynamicResource HeadingTextBrush}"
-                       Margin="0,0,0,14" />
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
 
-            <!-- ADO Organization URL -->
-            <StackPanel Margin="0,0,0,14">
-                <TextBlock Style="{StaticResource SectionLabelStyle}"
-                           Text="Azure DevOps Organization URL" />
-                <TextBox x:Name="OrganizationUrlTextBox"
-                         Text="{Binding OrganizationUrl, UpdateSourceTrigger=PropertyChanged}" />
-                <TextBlock Style="{StaticResource HelperHintStyle}"
-                           Text="HTTPS URL of your Azure DevOps organization (for example, https://dev.azure.com/contoso)." />
-                <TextBlock Style="{StaticResource InlineErrorTextStyle}"
-                           Text="{Binding OrganizationUrlError}" />
-            </StackPanel>
+        <!-- Main two-column settings area -->
+        <Grid Grid.Row="0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="228" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
 
-            <!-- Azure Directory / Tenant -->
-            <StackPanel Margin="0,0,0,14">
-                <TextBlock Style="{StaticResource SectionLabelStyle}"
-                           Text="Azure Directory / Tenant (optional)" />
+            <!-- Left navigation rail -->
+            <Border Grid.Column="0"
+                    Background="{DynamicResource SurfaceSubtleBrush}"
+                    BorderBrush="{DynamicResource DividerBrush}"
+                    BorderThickness="0,0,1,0">
                 <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
 
-                    <TextBox x:Name="AzureTenantTextBox"
-                             Grid.Column="0"
-                             Text="{Binding AzureTenant, UpdateSourceTrigger=PropertyChanged}" />
+                    <TextBlock Grid.Row="0"
+                               Text="Settings"
+                               FontSize="16"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource HeadingTextBrush}"
+                               Padding="16,16,16,12" />
 
-                    <Button x:Name="LoadTenantsButton"
-                            Grid.Column="1"
-                            Content="Load from az"
-                            MinWidth="96"
-                            Padding="10,5"
-                            Margin="8,0,0,0"
-                            IsEnabled="{Binding CanLoadTenants}"
-                            Click="OnLoadTenantsClick" />
+                    <ListBox x:Name="NavigationListBox"
+                             Grid.Row="1"
+                             ItemsSource="{Binding Sections}"
+                             SelectedItem="{Binding SelectedSection, Mode=TwoWay}"
+                             SelectionChanged="OnNavigationSelectionChanged"
+                             Background="Transparent"
+                             BorderThickness="0"
+                             Padding="10,0,10,12"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                             ScrollViewer.VerticalScrollBarVisibility="Auto">
+                        <ListBox.ItemContainerStyle>
+                            <Style TargetType="ListBoxItem">
+                                <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+                                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                <Setter Property="Cursor" Value="Hand" />
+                                <Setter Property="Padding" Value="0" />
+                                <Setter Property="Margin" Value="0" />
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="ListBoxItem">
+                                            <Border x:Name="ItemBorder"
+                                                    CornerRadius="6"
+                                                    Padding="10,9"
+                                                    Margin="0,0,0,4"
+                                                    Background="Transparent"
+                                                    BorderBrush="Transparent"
+                                                    BorderThickness="1"
+                                                    SnapsToDevicePixels="True">
+                                                <ContentPresenter HorizontalAlignment="Stretch"
+                                                                  VerticalAlignment="Center" />
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="ItemBorder" Property="Background" Value="{DynamicResource SurfaceHoverBrush}" />
+                                                </Trigger>
+                                                <Trigger Property="IsSelected" Value="True">
+                                                    <Setter TargetName="ItemBorder" Property="Background" Value="{DynamicResource AccentSubtleBackgroundBrush}" />
+                                                    <Setter TargetName="ItemBorder" Property="BorderBrush" Value="{DynamicResource AccentSubtleBorderBrush}" />
+                                                </Trigger>
+                                                <MultiTrigger>
+                                                    <MultiTrigger.Conditions>
+                                                        <Condition Property="IsSelected" Value="True" />
+                                                        <Condition Property="IsMouseOver" Value="True" />
+                                                    </MultiTrigger.Conditions>
+                                                    <Setter TargetName="ItemBorder" Property="Background" Value="{DynamicResource AccentSubtleHoverBrush}" />
+                                                </MultiTrigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
+                            </Style>
+                        </ListBox.ItemContainerStyle>
 
-                    <Button Grid.Column="2"
-                            Content="Clear"
-                            MinWidth="64"
-                            Padding="10,5"
-                            Margin="6,0,0,0"
-                            Click="OnClearTenantClick" />
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="{Binding Title}"
+                                                   FontSize="13"
+                                                   FontWeight="SemiBold">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Foreground" Value="{DynamicResource HeadingTextBrush}" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                                            <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                        <TextBlock Text="{Binding Description}"
+                                                   FontSize="11"
+                                                   Foreground="{DynamicResource MutedTextBrush}"
+                                                   TextWrapping="Wrap"
+                                                   Margin="0,2,0,0" />
+                                    </StackPanel>
+
+                                    <Border Grid.Column="1"
+                                            VerticalAlignment="Center"
+                                            Margin="8,0,0,0"
+                                            Background="{DynamicResource ErrorTextBrush}"
+                                            CornerRadius="9"
+                                            MinWidth="18"
+                                            Height="18"
+                                            Padding="5,0"
+                                            ToolTip="This section has validation errors"
+                                            Visibility="{Binding HasErrors, Converter={StaticResource BoolToVisibilityConverter}}">
+                                        <TextBlock Text="{Binding ErrorCount}"
+                                                   Foreground="{DynamicResource InverseTextBrush}"
+                                                   FontSize="11"
+                                                   FontWeight="SemiBold"
+                                                   HorizontalAlignment="Center"
+                                                   VerticalAlignment="Center" />
+                                    </Border>
+                                </Grid>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
                 </Grid>
-                <ComboBox x:Name="TenantsComboBox"
-                          Margin="0,6,0,0"
-                          Visibility="{Binding HasAvailableTenants, Converter={StaticResource BoolToVisibilityConverter}}"
-                          ItemsSource="{Binding AvailableTenants}"
-                          DisplayMemberPath="DisplayLabel"
-                          SelectedItem="{Binding SelectedTenantOption}" />
-                <TextBlock Style="{StaticResource HelperHintStyle}"
-                           Text="Tenant ID or domain (for example, contoso.onmicrosoft.com) passed via --tenant when signing in and acquiring Azure DevOps tokens. Leave empty to use your default az directory." />
-                <TextBlock Style="{StaticResource InlineErrorTextStyle}"
-                           Text="{Binding TenantLookupError}" />
-            </StackPanel>
+            </Border>
 
-            <!-- Projects -->
-            <StackPanel Margin="0,0,0,14">
-                <TextBlock Style="{StaticResource SectionLabelStyle}"
-                           Text="Projects (optional)" />
-                <TextBox x:Name="ProjectsTextBox"
-                         Text="{Binding ProjectsText, UpdateSourceTrigger=PropertyChanged}"
-                         AcceptsReturn="True"
-                         MinHeight="54"
-                         TextWrapping="Wrap"
-                         VerticalContentAlignment="Top"
-                         VerticalScrollBarVisibility="Auto" />
-                <TextBlock Style="{StaticResource HelperHintStyle}"
-                           Text="Separate multiple project names with commas, semicolons, or new lines. Leave empty to monitor all accessible projects." />
-            </StackPanel>
+            <!-- Right categorized content area -->
+            <Grid Grid.Column="1">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
 
-            <!-- Poll Interval -->
-            <StackPanel Margin="0,0,0,14">
-                <TextBlock Style="{StaticResource SectionLabelStyle}"
-                           Text="Poll Interval (seconds)" />
-                <TextBox x:Name="PollIntervalTextBox"
-                         Width="140"
-                         HorizontalAlignment="Left"
-                         Text="{Binding PollIntervalSecondsText, UpdateSourceTrigger=PropertyChanged}" />
-                <TextBlock Style="{StaticResource HelperHintStyle}"
-                           Text="Whole number between 15 and 3600 seconds." />
-                <TextBlock Style="{StaticResource InlineErrorTextStyle}"
-                           Text="{Binding PollIntervalError}" />
-            </StackPanel>
+                <!-- Category header -->
+                <Border Grid.Row="0"
+                        Padding="24,16,24,12"
+                        BorderBrush="{DynamicResource DividerBrush}"
+                        BorderThickness="0,0,0,1">
+                    <StackPanel>
+                        <TextBlock Text="{Binding SelectedSection.Title}"
+                                   FontSize="16"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource HeadingTextBrush}" />
+                        <TextBlock Text="{Binding SelectedSection.Description}"
+                                   FontSize="12"
+                                   Foreground="{DynamicResource MutedTextBrush}"
+                                   TextWrapping="Wrap"
+                                   Margin="0,3,0,0" />
+                    </StackPanel>
+                </Border>
 
-            <!-- Notification Mode -->
-            <StackPanel Margin="0,0,0,14">
-                <TextBlock Style="{StaticResource SectionLabelStyle}"
-                           Text="Notification Mode" />
-                <ComboBox x:Name="NotificationModeComboBox"
-                          ItemsSource="{Binding NotificationModes}"
-                          DisplayMemberPath="DisplayName"
-                          SelectedValuePath="Mode"
-                          SelectedValue="{Binding NotificationMode}" />
-                <TextBlock Style="{StaticResource InlineErrorTextStyle}"
-                           Text="{Binding NotificationModeError}" />
-            </StackPanel>
+                <!-- Scrollable category content -->
+                <ScrollViewer x:Name="ContentScrollViewer"
+                              Grid.Row="1"
+                              VerticalScrollBarVisibility="Auto"
+                              HorizontalScrollBarVisibility="Disabled">
+                    <Grid Margin="24,18,24,20">
+                        <!-- Category 1: Azure DevOps -->
+                        <StackPanel x:Name="AzureDevOpsSectionPanel"
+                                    Visibility="{Binding IsAzureDevOpsSectionSelected, Converter={StaticResource BoolToVisibilityConverter}}">
+                            <!-- ADO Organization URL -->
+                            <StackPanel Margin="0,0,0,14">
+                                <TextBlock Style="{StaticResource SectionLabelStyle}"
+                                           Text="Azure DevOps Organization URL" />
+                                <TextBox x:Name="OrganizationUrlTextBox"
+                                         Text="{Binding OrganizationUrl, UpdateSourceTrigger=PropertyChanged}" />
+                                <TextBlock Style="{StaticResource HelperHintStyle}"
+                                           Text="HTTPS URL of your Azure DevOps organization (for example, https://dev.azure.com/contoso)." />
+                                <TextBlock Style="{StaticResource InlineErrorTextStyle}"
+                                           Text="{Binding OrganizationUrlError}" />
+                            </StackPanel>
 
-            <!-- Theme -->
-            <StackPanel Margin="0,0,0,14">
-                <TextBlock Style="{StaticResource SectionLabelStyle}"
-                           Text="Theme" />
-                <ComboBox x:Name="ThemeModeComboBox"
-                          ItemsSource="{Binding ThemeModes}"
-                          DisplayMemberPath="DisplayName"
-                          SelectedValuePath="Mode"
-                          SelectedValue="{Binding ThemeMode}" />
-                <TextBlock Style="{StaticResource HelperHintStyle}"
-                           Text="Choose Light, Dark, or System to follow your Windows app theme." />
-                <TextBlock Style="{StaticResource InlineErrorTextStyle}"
-                           Text="{Binding ThemeModeError}" />
-            </StackPanel>
+                            <!-- Azure Directory / Tenant -->
+                            <StackPanel Margin="0,0,0,14">
+                                <TextBlock Style="{StaticResource SectionLabelStyle}"
+                                           Text="Azure Directory / Tenant (optional)" />
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
 
-            <!-- Sound Settings -->
-            <StackPanel Margin="0,0,0,14">
-                <CheckBox x:Name="SoundEnabledCheckBox"
-                          Content="Play notification sound"
-                          IsChecked="{Binding SoundEnabled}"
-                          Margin="0,0,0,8" />
+                                    <TextBox x:Name="AzureTenantTextBox"
+                                             Grid.Column="0"
+                                             Text="{Binding AzureTenant, UpdateSourceTrigger=PropertyChanged}" />
 
-                <TextBlock Style="{StaticResource SectionLabelStyle}"
-                           Text="Custom Sound File (optional)" />
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
+                                    <Button x:Name="LoadTenantsButton"
+                                            Grid.Column="1"
+                                            Content="Load from az"
+                                            MinWidth="96"
+                                            Padding="10,5"
+                                            Margin="8,0,0,0"
+                                            IsEnabled="{Binding CanLoadTenants}"
+                                            Click="OnLoadTenantsClick" />
 
-                    <TextBox x:Name="CustomSoundPathTextBox"
-                             Grid.Column="0"
-                             IsEnabled="{Binding SoundEnabled}"
-                             Text="{Binding CustomSoundPath, UpdateSourceTrigger=PropertyChanged}" />
+                                    <Button Grid.Column="2"
+                                            Content="Clear"
+                                            MinWidth="64"
+                                            Padding="10,5"
+                                            Margin="6,0,0,0"
+                                            Click="OnClearTenantClick" />
+                                </Grid>
+                                <ComboBox x:Name="TenantsComboBox"
+                                          Margin="0,6,0,0"
+                                          Visibility="{Binding HasAvailableTenants, Converter={StaticResource BoolToVisibilityConverter}}"
+                                          ItemsSource="{Binding AvailableTenants}"
+                                          DisplayMemberPath="DisplayLabel"
+                                          SelectedItem="{Binding SelectedTenantOption}" />
+                                <TextBlock Style="{StaticResource HelperHintStyle}"
+                                           Text="Tenant ID or domain (for example, contoso.onmicrosoft.com) passed via --tenant when signing in and acquiring Azure DevOps tokens. Leave empty to use your default az directory." />
+                                <TextBlock Style="{StaticResource InlineErrorTextStyle}"
+                                           Text="{Binding TenantLookupError}" />
+                            </StackPanel>
 
-                    <Button Grid.Column="1"
-                            Content="Browse..."
-                            MinWidth="76"
-                            Padding="10,5"
-                            Margin="8,0,0,0"
-                            IsEnabled="{Binding SoundEnabled}"
-                            Click="OnBrowseSoundClick" />
+                            <!-- Projects -->
+                            <StackPanel Margin="0,0,0,14">
+                                <TextBlock Style="{StaticResource SectionLabelStyle}"
+                                           Text="Projects (optional)" />
+                                <TextBox x:Name="ProjectsTextBox"
+                                         Text="{Binding ProjectsText, UpdateSourceTrigger=PropertyChanged}"
+                                         AcceptsReturn="True"
+                                         MinHeight="54"
+                                         TextWrapping="Wrap"
+                                         VerticalContentAlignment="Top"
+                                         VerticalScrollBarVisibility="Auto" />
+                                <TextBlock Style="{StaticResource HelperHintStyle}"
+                                           Text="Separate multiple project names with commas, semicolons, or new lines. Leave empty to monitor all accessible projects." />
+                            </StackPanel>
 
-                    <Button Grid.Column="2"
-                            Content="Clear"
-                            MinWidth="64"
-                            Padding="10,5"
-                            Margin="6,0,0,0"
-                            IsEnabled="{Binding SoundEnabled}"
-                            Click="OnClearSoundClick" />
-                </Grid>
-                <TextBlock Style="{StaticResource HelperHintStyle}"
-                           Text="Leave empty to use the default notification sound." />
-                <TextBlock Style="{StaticResource InlineErrorTextStyle}"
-                           Text="{Binding CustomSoundPathError}" />
-            </StackPanel>
+                            <!-- Poll Interval -->
+                            <StackPanel Margin="0,0,0,4">
+                                <TextBlock Style="{StaticResource SectionLabelStyle}"
+                                           Text="Poll Interval (seconds)" />
+                                <TextBox x:Name="PollIntervalTextBox"
+                                         Width="140"
+                                         HorizontalAlignment="Left"
+                                         Text="{Binding PollIntervalSecondsText, UpdateSourceTrigger=PropertyChanged}" />
+                                <TextBlock Style="{StaticResource HelperHintStyle}"
+                                           Text="Whole number between 15 and 3600 seconds." />
+                                <TextBlock Style="{StaticResource InlineErrorTextStyle}"
+                                           Text="{Binding PollIntervalError}" />
+                            </StackPanel>
+                        </StackPanel>
 
-            <!-- Alerts & Startup -->
-            <StackPanel Margin="0,0,0,16">
-                <CheckBox x:Name="AlertOnReviewerCheckBox"
-                          Content="Alert when added as a pull request reviewer"
-                          IsChecked="{Binding AlertOnNewReviewerAssignment}"
-                          Margin="0,0,0,8" />
+                        <!-- Category 2: Notifications & Alerts -->
+                        <StackPanel x:Name="NotificationsAndAlertsSectionPanel"
+                                    Visibility="{Binding IsNotificationsAndAlertsSectionSelected, Converter={StaticResource BoolToVisibilityConverter}}">
+                            <!-- Notification Mode -->
+                            <StackPanel Margin="0,0,0,14">
+                                <TextBlock Style="{StaticResource SectionLabelStyle}"
+                                           Text="Notification Mode" />
+                                <ComboBox x:Name="NotificationModeComboBox"
+                                          ItemsSource="{Binding NotificationModes}"
+                                          DisplayMemberPath="DisplayName"
+                                          SelectedValuePath="Mode"
+                                          SelectedValue="{Binding NotificationMode}" />
+                                <TextBlock Style="{StaticResource InlineErrorTextStyle}"
+                                           Text="{Binding NotificationModeError}" />
+                            </StackPanel>
 
-                <CheckBox x:Name="AlertOnReviewerRemovalOrStatusChangeCheckBox"
-                          Content="Alert when removed as a PR reviewer or required status changes"
-                          IsChecked="{Binding AlertOnReviewerRemovalOrStatusChange}"
-                          Margin="0,0,0,8" />
+                            <!-- Sound Settings -->
+                            <StackPanel Margin="0,0,0,16">
+                                <CheckBox x:Name="SoundEnabledCheckBox"
+                                          Content="Play notification sound"
+                                          IsChecked="{Binding SoundEnabled}"
+                                          Margin="0,0,0,8" />
 
-                <CheckBox x:Name="AlertOnOwnedPrCommentsCheckBox"
-                          Content="Alert on new comments on my pull requests"
-                          IsChecked="{Binding AlertOnOwnedPrComments}"
-                          Margin="0,0,0,8" />
+                                <TextBlock Style="{StaticResource SectionLabelStyle}"
+                                           Text="Custom Sound File (optional)" />
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
 
-                <CheckBox x:Name="AlertOnWorkItemAssignedToMeCheckBox"
-                          Content="Alert when a work item is assigned or reassigned to me"
-                          IsChecked="{Binding AlertOnWorkItemAssignedToMe}"
-                          Margin="0,0,0,8" />
+                                    <TextBox x:Name="CustomSoundPathTextBox"
+                                             Grid.Column="0"
+                                             IsEnabled="{Binding SoundEnabled}"
+                                             Text="{Binding CustomSoundPath, UpdateSourceTrigger=PropertyChanged}" />
 
-                <CheckBox x:Name="AlertOnWorkItemReassignedAwayCheckBox"
-                          Content="Alert when a work item is reassigned away from me or unassigned"
-                          IsChecked="{Binding AlertOnWorkItemReassignedAway}"
-                          Margin="0,0,0,8" />
+                                    <Button Grid.Column="1"
+                                            Content="Browse..."
+                                            MinWidth="76"
+                                            Padding="10,5"
+                                            Margin="8,0,0,0"
+                                            IsEnabled="{Binding SoundEnabled}"
+                                            Click="OnBrowseSoundClick" />
 
-                <CheckBox x:Name="StartWithWindowsCheckBox"
-                          Content="Start Addor automatically with Windows"
-                          IsChecked="{Binding StartWithWindows}" />
+                                    <Button Grid.Column="2"
+                                            Content="Clear"
+                                            MinWidth="64"
+                                            Padding="10,5"
+                                            Margin="6,0,0,0"
+                                            IsEnabled="{Binding SoundEnabled}"
+                                            Click="OnClearSoundClick" />
+                                </Grid>
+                                <TextBlock Style="{StaticResource HelperHintStyle}"
+                                           Text="Leave empty to use the default notification sound." />
+                                <TextBlock Style="{StaticResource InlineErrorTextStyle}"
+                                           Text="{Binding CustomSoundPathError}" />
+                            </StackPanel>
 
-                <TextBlock Style="{StaticResource InlineWarningTextStyle}"
-                           Text="{Binding StartupRegistrationWarning}" />
+                            <!-- Alert Triggers -->
+                            <StackPanel Margin="0,0,0,4">
+                                <TextBlock Style="{StaticResource SectionLabelStyle}"
+                                           Text="Alert Triggers"
+                                           Margin="0,0,0,8" />
 
-                <TextBlock Style="{StaticResource InlineErrorTextStyle}"
-                           Text="{Binding GeneralError}" />
-            </StackPanel>
+                                <CheckBox x:Name="AlertOnReviewerCheckBox"
+                                          Content="Alert when added as a pull request reviewer"
+                                          IsChecked="{Binding AlertOnNewReviewerAssignment}"
+                                          Margin="0,0,0,8" />
 
-            <!-- Local AI Triage (Qwen) -->
-            <StackPanel Margin="0,0,0,16">
-                <TextBlock Style="{StaticResource SectionLabelStyle}"
-                           Text="Local AI Triage (Qwen)"
-                           Margin="0,0,0,8" />
+                                <CheckBox x:Name="AlertOnReviewerRemovalOrStatusChangeCheckBox"
+                                          Content="Alert when removed as a PR reviewer or required status changes"
+                                          IsChecked="{Binding AlertOnReviewerRemovalOrStatusChange}"
+                                          Margin="0,0,0,8" />
 
-                <CheckBox x:Name="TriageEnabledCheckBox"
-                          Content="Enable local AI vs. H00man notification triage"
-                          IsChecked="{Binding TriageEnabled}"
-                          Margin="0,0,0,12" />
+                                <CheckBox x:Name="AlertOnOwnedPrCommentsCheckBox"
+                                          Content="Alert on new comments on my pull requests"
+                                          IsChecked="{Binding AlertOnOwnedPrComments}"
+                                          Margin="0,0,0,8" />
 
-                <TextBlock Style="{StaticResource SectionLabelStyle}"
-                           Text="Triage Endpoint URL" />
-                <TextBox x:Name="TriageEndpointUrlTextBox"
-                         Text="{Binding TriageEndpointUrl, UpdateSourceTrigger=PropertyChanged}" />
-                <TextBlock Style="{StaticResource HelperHintStyle}"
-                           Text="OpenAI-compatible base URL (for example, http://localhost:11434/v1 for Ollama, LM Studio, or llama.cpp)." />
-                <TextBlock Style="{StaticResource InlineErrorTextStyle}"
-                           Text="{Binding TriageEndpointUrlError}" />
+                                <CheckBox x:Name="AlertOnWorkItemAssignedToMeCheckBox"
+                                          Content="Alert when a work item is assigned or reassigned to me"
+                                          IsChecked="{Binding AlertOnWorkItemAssignedToMe}"
+                                          Margin="0,0,0,8" />
 
-                <TextBlock Style="{StaticResource SectionLabelStyle}"
-                           Text="Model Name"
-                           Margin="0,12,0,4" />
-                <TextBox x:Name="TriageModelNameTextBox"
-                         Text="{Binding TriageModelName, UpdateSourceTrigger=PropertyChanged}" />
-                <TextBlock Style="{StaticResource InlineErrorTextStyle}"
-                           Text="{Binding TriageModelNameError}" />
+                                <CheckBox x:Name="AlertOnWorkItemReassignedAwayCheckBox"
+                                          Content="Alert when a work item is reassigned away from me or unassigned"
+                                          IsChecked="{Binding AlertOnWorkItemReassignedAway}" />
+                            </StackPanel>
+                        </StackPanel>
 
-                <TextBlock Style="{StaticResource SectionLabelStyle}"
-                           Text="Triage Timeout (seconds)"
-                           Margin="0,12,0,4" />
-                <TextBox x:Name="TriageTimeoutTextBox"
-                         Width="140"
-                         HorizontalAlignment="Left"
-                         Text="{Binding TriageTimeoutSecondsText, UpdateSourceTrigger=PropertyChanged}" />
-                <TextBlock Style="{StaticResource HelperHintStyle}"
-                           Text="Whole number between 2 and 60 seconds." />
-                <TextBlock Style="{StaticResource InlineErrorTextStyle}"
-                           Text="{Binding TriageTimeoutError}" />
+                        <!-- Category 3: Appearance & Startup -->
+                        <StackPanel x:Name="AppearanceAndStartupSectionPanel"
+                                    Visibility="{Binding IsAppearanceAndStartupSectionSelected, Converter={StaticResource BoolToVisibilityConverter}}">
+                            <!-- Theme -->
+                            <StackPanel Margin="0,0,0,16">
+                                <TextBlock Style="{StaticResource SectionLabelStyle}"
+                                           Text="Theme" />
+                                <ComboBox x:Name="ThemeModeComboBox"
+                                          ItemsSource="{Binding ThemeModes}"
+                                          DisplayMemberPath="DisplayName"
+                                          SelectedValuePath="Mode"
+                                          SelectedValue="{Binding ThemeMode}" />
+                                <TextBlock Style="{StaticResource HelperHintStyle}"
+                                           Text="Choose Light, Dark, or System to follow your Windows app theme." />
+                                <TextBlock Style="{StaticResource InlineErrorTextStyle}"
+                                           Text="{Binding ThemeModeError}" />
+                            </StackPanel>
 
-                <TextBlock Style="{StaticResource SectionLabelStyle}"
-                           Text="Fallback Category"
-                           Margin="0,12,0,4" />
-                <ComboBox x:Name="TriageFallbackCategoryComboBox"
-                          ItemsSource="{Binding TriageFallbackCategories}"
-                          DisplayMemberPath="DisplayName"
-                          SelectedValuePath="Category"
-                          SelectedValue="{Binding TriageFallbackCategory}" />
-                <TextBlock Style="{StaticResource InlineErrorTextStyle}"
-                           Text="{Binding TriageFallbackCategoryError}" />
+                            <!-- Windows Startup -->
+                            <StackPanel Margin="0,0,0,4">
+                                <TextBlock Style="{StaticResource SectionLabelStyle}"
+                                           Text="Windows Startup"
+                                           Margin="0,0,0,8" />
 
-                <StackPanel Orientation="Horizontal"
-                            Margin="0,12,0,0">
-                    <Button x:Name="TestTriageConnectionButton"
-                            Content="Test Connection"
-                            MinWidth="120"
-                            Padding="12,5"
-                            IsEnabled="{Binding CanTestTriageConnection}"
-                            Click="OnTestTriageConnectionClick" />
+                                <CheckBox x:Name="StartWithWindowsCheckBox"
+                                          Content="Start Addor automatically with Windows"
+                                          IsChecked="{Binding StartWithWindows}" />
 
-                    <Button x:Name="RetriageAllItemsButton"
-                            Content="{Binding RetriageAllButtonText}"
-                            MinWidth="150"
-                            Padding="12,5"
-                            Margin="8,0,0,0"
-                            IsEnabled="{Binding CanRetriageAllItems}"
-                            Click="OnRetriageAllItemsClick" />
+                                <TextBlock Style="{StaticResource InlineWarningTextStyle}"
+                                           Text="{Binding StartupRegistrationWarning}" />
+                            </StackPanel>
+                        </StackPanel>
+
+                        <!-- Category 4: Local AI Triage -->
+                        <StackPanel x:Name="LocalAiTriageSectionPanel"
+                                    Visibility="{Binding IsLocalAiTriageSectionSelected, Converter={StaticResource BoolToVisibilityConverter}}">
+                            <CheckBox x:Name="TriageEnabledCheckBox"
+                                      Content="Enable local AI vs. H00man notification triage"
+                                      IsChecked="{Binding TriageEnabled}"
+                                      Margin="0,0,0,14" />
+
+                            <StackPanel Margin="0,0,0,12">
+                                <TextBlock Style="{StaticResource SectionLabelStyle}"
+                                           Text="Triage Endpoint URL" />
+                                <TextBox x:Name="TriageEndpointUrlTextBox"
+                                         Text="{Binding TriageEndpointUrl, UpdateSourceTrigger=PropertyChanged}" />
+                                <TextBlock Style="{StaticResource HelperHintStyle}"
+                                           Text="OpenAI-compatible base URL (for example, http://localhost:11434/v1 for Ollama, LM Studio, or llama.cpp)." />
+                                <TextBlock Style="{StaticResource InlineErrorTextStyle}"
+                                           Text="{Binding TriageEndpointUrlError}" />
+                            </StackPanel>
+
+                            <StackPanel Margin="0,0,0,12">
+                                <TextBlock Style="{StaticResource SectionLabelStyle}"
+                                           Text="Model Name" />
+                                <TextBox x:Name="TriageModelNameTextBox"
+                                         Text="{Binding TriageModelName, UpdateSourceTrigger=PropertyChanged}" />
+                                <TextBlock Style="{StaticResource InlineErrorTextStyle}"
+                                           Text="{Binding TriageModelNameError}" />
+                            </StackPanel>
+
+                            <StackPanel Margin="0,0,0,12">
+                                <TextBlock Style="{StaticResource SectionLabelStyle}"
+                                           Text="Triage Timeout (seconds)" />
+                                <TextBox x:Name="TriageTimeoutTextBox"
+                                         Width="140"
+                                         HorizontalAlignment="Left"
+                                         Text="{Binding TriageTimeoutSecondsText, UpdateSourceTrigger=PropertyChanged}" />
+                                <TextBlock Style="{StaticResource HelperHintStyle}"
+                                           Text="Whole number between 2 and 60 seconds." />
+                                <TextBlock Style="{StaticResource InlineErrorTextStyle}"
+                                           Text="{Binding TriageTimeoutError}" />
+                            </StackPanel>
+
+                            <StackPanel Margin="0,0,0,14">
+                                <TextBlock Style="{StaticResource SectionLabelStyle}"
+                                           Text="Fallback Category" />
+                                <ComboBox x:Name="TriageFallbackCategoryComboBox"
+                                          ItemsSource="{Binding TriageFallbackCategories}"
+                                          DisplayMemberPath="DisplayName"
+                                          SelectedValuePath="Category"
+                                          SelectedValue="{Binding TriageFallbackCategory}" />
+                                <TextBlock Style="{StaticResource InlineErrorTextStyle}"
+                                           Text="{Binding TriageFallbackCategoryError}" />
+                            </StackPanel>
+
+                            <StackPanel Orientation="Horizontal">
+                                <Button x:Name="TestTriageConnectionButton"
+                                        Content="Test Connection"
+                                        MinWidth="120"
+                                        Padding="12,5"
+                                        IsEnabled="{Binding CanTestTriageConnection}"
+                                        Click="OnTestTriageConnectionClick" />
+
+                                <Button x:Name="RetriageAllItemsButton"
+                                        Content="{Binding RetriageAllButtonText}"
+                                        MinWidth="150"
+                                        Padding="12,5"
+                                        Margin="8,0,0,0"
+                                        IsEnabled="{Binding CanRetriageAllItems}"
+                                        Click="OnRetriageAllItemsClick" />
+                            </StackPanel>
+
+                            <TextBlock Text="{Binding TriageConnectionStatusMessage}"
+                                       FontSize="12"
+                                       TextWrapping="Wrap"
+                                       Margin="0,6,0,0">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Foreground" Value="{DynamicResource ErrorTextBrush}" />
+                                        <Setter Property="Visibility" Value="Visible" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding TriageConnectionTestSucceeded}" Value="True">
+                                                <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
+                                            </DataTrigger>
+                                            <Trigger Property="Text" Value="">
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                            </Trigger>
+                                            <Trigger Property="Text" Value="{x:Null}">
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                            </Trigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </StackPanel>
+                    </Grid>
+                </ScrollViewer>
+            </Grid>
+        </Grid>
+
+        <!-- Sticky footer -->
+        <Border Grid.Row="1"
+                Background="{DynamicResource SurfaceSubtleBrush}"
+                BorderBrush="{DynamicResource DividerBrush}"
+                BorderThickness="0,1,0,0"
+                Padding="20,12">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Grid.Column="0"
+                            VerticalAlignment="Center"
+                            Margin="0,0,12,0">
+                    <TextBlock Style="{StaticResource InlineErrorTextStyle}"
+                               Margin="0"
+                               Text="{Binding OffScreenValidationErrorSummary}" />
+                    <TextBlock Style="{StaticResource InlineErrorTextStyle}"
+                               Margin="0,2,0,0"
+                               Text="{Binding GeneralError}" />
                 </StackPanel>
 
-                <TextBlock Text="{Binding TriageConnectionStatusMessage}"
-                           FontSize="12"
-                           TextWrapping="Wrap"
-                           Margin="0,6,0,0">
-                    <TextBlock.Style>
-                        <Style TargetType="TextBlock">
-                            <Setter Property="Foreground" Value="{DynamicResource ErrorTextBrush}" />
-                            <Setter Property="Visibility" Value="Visible" />
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding TriageConnectionTestSucceeded}" Value="True">
-                                    <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
-                                </DataTrigger>
-                                <Trigger Property="Text" Value="">
-                                    <Setter Property="Visibility" Value="Collapsed" />
-                                </Trigger>
-                                <Trigger Property="Text" Value="{x:Null}">
-                                    <Setter Property="Visibility" Value="Collapsed" />
-                                </Trigger>
-                            </Style.Triggers>
-                        </Style>
-                    </TextBlock.Style>
-                </TextBlock>
-            </StackPanel>
-
-            <!-- Footer -->
-            <Separator Margin="0,4,0,14" Background="{DynamicResource DividerBrush}" />
-
-            <StackPanel Orientation="Horizontal"
-                        HorizontalAlignment="Right">
-                <Button x:Name="CancelButton"
-                        Content="Cancel"
-                        IsCancel="True"
-                        MinWidth="88"
-                        Padding="14,6"
-                        Margin="0,0,10,0"
-                        Click="OnCancelClick" />
-                <Button x:Name="SaveButton"
-                        Content="Save"
-                        Style="{StaticResource SaveButtonStyle}"
-                        IsDefault="True"
-                        MinWidth="88"
-                        Padding="14,6"
-                        FontWeight="SemiBold"
-                        Click="OnSaveClick" />
-            </StackPanel>
-        </StackPanel>
-    </ScrollViewer>
+                <StackPanel Grid.Column="1"
+                            Orientation="Horizontal"
+                            HorizontalAlignment="Right"
+                            VerticalAlignment="Center">
+                    <Button x:Name="CancelButton"
+                            Content="Cancel"
+                            IsCancel="True"
+                            MinWidth="88"
+                            Padding="14,6"
+                            Margin="0,0,10,0"
+                            Click="OnCancelClick" />
+                    <Button x:Name="SaveButton"
+                            Content="Save"
+                            Style="{StaticResource SaveButtonStyle}"
+                            IsDefault="True"
+                            MinWidth="88"
+                            Padding="14,6"
+                            FontWeight="SemiBold"
+                            Click="OnSaveClick" />
+                </StackPanel>
+            </Grid>
+        </Border>
+    </Grid>
 </Window>

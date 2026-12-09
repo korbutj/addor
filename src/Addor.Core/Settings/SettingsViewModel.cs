@@ -59,6 +59,8 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
     private readonly INotificationTriageClassifier? _triageClassifier;
     private readonly INotificationTriageService? _triageService;
     private readonly ILogger<SettingsViewModel>? _logger;
+    private readonly IReadOnlyList<SettingsSectionItem> _sections;
+    private SettingsSectionItem _selectedSection;
 
     private string _organizationUrl = string.Empty;
     private string _azureTenant = string.Empty;
@@ -138,6 +140,16 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
         _triageService = triageService;
         _logger = logger;
 
+        _sections =
+        [
+            new SettingsSectionItem(SettingsSectionId.AzureDevOps, "Azure DevOps", "Organization, directory, projects, and polling"),
+            new SettingsSectionItem(SettingsSectionId.NotificationsAndAlerts, "Notifications & Alerts", "Delivery mode, sounds, and alert triggers"),
+            new SettingsSectionItem(SettingsSectionId.AppearanceAndStartup, "Appearance & Startup", "App theme and Windows startup"),
+            new SettingsSectionItem(SettingsSectionId.LocalAiTriage, "Local AI Triage", "Local Qwen / OpenAI-compatible classifier")
+        ];
+        _selectedSection = _sections[0];
+        _selectedSection.IsSelected = true;
+
         LoadFromCurrentConfig();
     }
 
@@ -152,6 +164,71 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
     public IReadOnlyList<ThemeModeOption> ThemeModes => ThemeModeOptions;
 
     public IReadOnlyList<TriageFallbackCategoryOption> TriageFallbackCategories => TriageFallbackCategoryOptions;
+
+    public IReadOnlyList<SettingsSectionItem> Sections => _sections;
+
+    public SettingsSectionItem SelectedSection
+    {
+        get => _selectedSection;
+        set
+        {
+            if (value is null || ReferenceEquals(_selectedSection, value))
+            {
+                return;
+            }
+
+            var target = _sections.FirstOrDefault(section => ReferenceEquals(section, value))
+                ?? _sections.FirstOrDefault(section => section.Id == value.Id);
+            if (target is null || ReferenceEquals(_selectedSection, target))
+            {
+                return;
+            }
+
+            _selectedSection.IsSelected = false;
+            _selectedSection = target;
+            _selectedSection.IsSelected = true;
+
+            OnPropertyChanged(nameof(SelectedSection));
+            OnPropertyChanged(nameof(SelectedSectionId));
+            OnPropertyChanged(nameof(IsAzureDevOpsSectionSelected));
+            OnPropertyChanged(nameof(IsNotificationsAndAlertsSectionSelected));
+            OnPropertyChanged(nameof(IsAppearanceAndStartupSectionSelected));
+            OnPropertyChanged(nameof(IsLocalAiTriageSectionSelected));
+            OnPropertyChanged(nameof(HasOffScreenValidationErrors));
+            OnPropertyChanged(nameof(OffScreenValidationErrorSummary));
+        }
+    }
+
+    public SettingsSectionId SelectedSectionId
+    {
+        get => _selectedSection.Id;
+        set => SelectSection(value);
+    }
+
+    public bool IsAzureDevOpsSectionSelected => _selectedSection.Id == SettingsSectionId.AzureDevOps;
+
+    public bool IsNotificationsAndAlertsSectionSelected => _selectedSection.Id == SettingsSectionId.NotificationsAndAlerts;
+
+    public bool IsAppearanceAndStartupSectionSelected => _selectedSection.Id == SettingsSectionId.AppearanceAndStartup;
+
+    public bool IsLocalAiTriageSectionSelected => _selectedSection.Id == SettingsSectionId.LocalAiTriage;
+
+    public bool HasOffScreenValidationErrors => _sections.Any(IsOffScreenSectionWithErrors);
+
+    public string? OffScreenValidationErrorSummary
+    {
+        get
+        {
+            var titles = _sections
+                .Where(IsOffScreenSectionWithErrors)
+                .Select(section => section.Title)
+                .ToArray();
+
+            return titles.Length == 0
+                ? null
+                : "Validation errors in: " + string.Join(", ", titles);
+        }
+    }
 
     public string OrganizationUrl
     {
@@ -435,6 +512,25 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
         get => _hasValidationErrors;
         private set => SetProperty(ref _hasValidationErrors, value);
     }
+
+    /// <summary>
+    /// Selects the settings category section matching <paramref name="sectionId"/> without affecting dirty state.
+    /// </summary>
+    public void SelectSection(SettingsSectionId sectionId)
+    {
+        var section = _sections.FirstOrDefault(item => item.Id == sectionId);
+        if (section is not null)
+        {
+            SelectedSection = section;
+        }
+    }
+
+    /// <summary>
+    /// Returns the <see cref="SettingsSectionItem"/> corresponding to <paramref name="sectionId"/>.
+    /// </summary>
+    public SettingsSectionItem GetSection(SettingsSectionId sectionId) =>
+        _sections.FirstOrDefault(item => item.Id == sectionId)
+        ?? throw new ArgumentOutOfRangeException(nameof(sectionId), sectionId, "Unknown settings section.");
 
     /// <summary>
     /// Populates all editable properties from <see cref="IConfigService.Current"/> and clears all errors.
@@ -811,6 +907,7 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
         TriageFallbackCategoryError = null;
         GeneralError = null;
         HasValidationErrors = false;
+        UpdateSectionValidationSummaries();
     }
 
     private void UpdateHasValidationErrors()
@@ -826,6 +923,47 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
             !string.IsNullOrEmpty(TriageTimeoutError) ||
             !string.IsNullOrEmpty(TriageFallbackCategoryError) ||
             !string.IsNullOrEmpty(GeneralError);
+
+        UpdateSectionValidationSummaries();
+    }
+
+    private void UpdateSectionValidationSummaries()
+    {
+        GetSection(SettingsSectionId.AzureDevOps).ErrorCount =
+            CountNonEmpty(OrganizationUrlError, PollIntervalError);
+
+        GetSection(SettingsSectionId.NotificationsAndAlerts).ErrorCount =
+            CountNonEmpty(NotificationModeError, CustomSoundPathError);
+
+        GetSection(SettingsSectionId.AppearanceAndStartup).ErrorCount =
+            CountNonEmpty(ThemeModeError);
+
+        GetSection(SettingsSectionId.LocalAiTriage).ErrorCount =
+            CountNonEmpty(
+                TriageEndpointUrlError,
+                TriageModelNameError,
+                TriageTimeoutError,
+                TriageFallbackCategoryError);
+
+        OnPropertyChanged(nameof(HasOffScreenValidationErrors));
+        OnPropertyChanged(nameof(OffScreenValidationErrorSummary));
+    }
+
+    private bool IsOffScreenSectionWithErrors(SettingsSectionItem section) =>
+        section.Id != _selectedSection.Id && section.HasErrors;
+
+    private static int CountNonEmpty(params string?[] errors)
+    {
+        var count = 0;
+        foreach (var error in errors)
+        {
+            if (!string.IsNullOrEmpty(error))
+            {
+                count++;
+            }
+        }
+
+        return count;
     }
 
     private void CaptureCleanBaseline()

@@ -36,6 +36,11 @@ public partial class SettingsWindow : Window
         Closed += OnWindowClosed;
     }
 
+    private void OnNavigationSelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        ContentScrollViewer?.ScrollToTop();
+    }
+
     private void OnSaveClick(object sender, RoutedEventArgs e)
     {
         _viewModel.TrySave();

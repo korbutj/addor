@@ -603,6 +603,303 @@ public sealed class SettingsViewModelAndWindowServiceTests : IDisposable
         Assert.True(new JsonConfigService(ConfigPath).Load().AlertOnOwnedPrComments);
     }
 
+    [Fact]
+    public void Sections_InitializesAllCategoriesWithAzureDevOpsSelectedAndZeroErrors()
+    {
+        var configService = new JsonConfigService(ConfigPath);
+        configService.Load();
+        var viewModel = new SettingsViewModel(configService, new FakeStartupRegistrationService());
+
+        Assert.Equal(
+            [
+                SettingsSectionId.AzureDevOps,
+                SettingsSectionId.NotificationsAndAlerts,
+                SettingsSectionId.AppearanceAndStartup,
+                SettingsSectionId.LocalAiTriage
+            ],
+            viewModel.Sections.Select(section => section.Id).ToArray());
+
+        Assert.Equal(SettingsSectionId.AzureDevOps, viewModel.SelectedSectionId);
+        Assert.Same(viewModel.GetSection(SettingsSectionId.AzureDevOps), viewModel.SelectedSection);
+        Assert.True(viewModel.IsAzureDevOpsSectionSelected);
+        Assert.False(viewModel.IsNotificationsAndAlertsSectionSelected);
+        Assert.False(viewModel.IsAppearanceAndStartupSectionSelected);
+        Assert.False(viewModel.IsLocalAiTriageSectionSelected);
+
+        foreach (var section in viewModel.Sections)
+        {
+            Assert.Equal(section.Id == SettingsSectionId.AzureDevOps, section.IsSelected);
+            Assert.Equal(0, section.ErrorCount);
+            Assert.False(section.HasErrors);
+        }
+
+        Assert.False(viewModel.HasOffScreenValidationErrors);
+        Assert.Null(viewModel.OffScreenValidationErrorSummary);
+    }
+
+    [Fact]
+    public void SelectSection_SwitchesActiveSectionUpdatesFlagsAndDoesNotMarkDirty()
+    {
+        var configService = new JsonConfigService(ConfigPath);
+        configService.Load();
+        var viewModel = new SettingsViewModel(configService, new FakeStartupRegistrationService());
+
+        var changedProperties = new List<string?>();
+        viewModel.PropertyChanged += (_, e) => changedProperties.Add(e.PropertyName);
+
+        var sectionSelectionChanges = new Dictionary<SettingsSectionId, List<bool>>();
+        foreach (var section in viewModel.Sections)
+        {
+            var recorded = new List<bool>();
+            sectionSelectionChanges[section.Id] = recorded;
+            section.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName == nameof(SettingsSectionItem.IsSelected))
+                {
+                    recorded.Add(section.IsSelected);
+                }
+            };
+        }
+
+        viewModel.SelectSection(SettingsSectionId.NotificationsAndAlerts);
+
+        Assert.Equal(SettingsSectionId.NotificationsAndAlerts, viewModel.SelectedSectionId);
+        Assert.False(viewModel.IsAzureDevOpsSectionSelected);
+        Assert.True(viewModel.IsNotificationsAndAlertsSectionSelected);
+        Assert.False(viewModel.IsAppearanceAndStartupSectionSelected);
+        Assert.False(viewModel.IsLocalAiTriageSectionSelected);
+        Assert.False(viewModel.HasChanges);
+        Assert.Contains(nameof(SettingsViewModel.SelectedSection), changedProperties);
+        Assert.Contains(nameof(SettingsViewModel.SelectedSectionId), changedProperties);
+        Assert.Contains(nameof(SettingsViewModel.IsAzureDevOpsSectionSelected), changedProperties);
+        Assert.Contains(nameof(SettingsViewModel.IsNotificationsAndAlertsSectionSelected), changedProperties);
+        Assert.Equal([false], sectionSelectionChanges[SettingsSectionId.AzureDevOps]);
+        Assert.Equal([true], sectionSelectionChanges[SettingsSectionId.NotificationsAndAlerts]);
+
+        changedProperties.Clear();
+        viewModel.SelectedSectionId = SettingsSectionId.AppearanceAndStartup;
+
+        Assert.Equal(SettingsSectionId.AppearanceAndStartup, viewModel.SelectedSectionId);
+        Assert.True(viewModel.IsAppearanceAndStartupSectionSelected);
+        Assert.False(viewModel.IsNotificationsAndAlertsSectionSelected);
+        Assert.False(viewModel.HasChanges);
+        Assert.Equal([true, false], sectionSelectionChanges[SettingsSectionId.NotificationsAndAlerts]);
+        Assert.Equal([true], sectionSelectionChanges[SettingsSectionId.AppearanceAndStartup]);
+
+        changedProperties.Clear();
+        var triageSection = viewModel.GetSection(SettingsSectionId.LocalAiTriage);
+        viewModel.SelectedSection = triageSection;
+
+        Assert.Same(triageSection, viewModel.SelectedSection);
+        Assert.Equal(SettingsSectionId.LocalAiTriage, viewModel.SelectedSectionId);
+        Assert.True(viewModel.IsLocalAiTriageSectionSelected);
+        Assert.False(viewModel.IsAppearanceAndStartupSectionSelected);
+        Assert.False(viewModel.HasChanges);
+        Assert.True(triageSection.IsSelected);
+        Assert.False(viewModel.GetSection(SettingsSectionId.AppearanceAndStartup).IsSelected);
+        Assert.Contains(nameof(SettingsViewModel.IsLocalAiTriageSectionSelected), changedProperties);
+    }
+
+    [Fact]
+    public void HasChanges_PreservesDirtyStateAcrossCategorySwitchesAndSavesAllCategories()
+    {
+        var configService = new JsonConfigService(ConfigPath);
+        configService.Save(new AppConfig
+        {
+            OrganizationUrl = "https://dev.azure.com/initial",
+            PollIntervalSeconds = 60,
+            NotificationMode = NotificationMode.Banner,
+            AlertOnOwnedPrComments = true,
+            ThemeMode = ThemeMode.System,
+            StartWithWindows = false,
+            TriageEnabled = false,
+            TriageTimeoutSeconds = 8
+        });
+
+        var startupService = new FakeStartupRegistrationService();
+        var viewModel = new SettingsViewModel(configService, startupService);
+
+        viewModel.OrganizationUrl = "https://dev.azure.com/updated";
+        viewModel.PollIntervalSecondsText = "90";
+        Assert.True(viewModel.HasChanges);
+
+        viewModel.SelectSection(SettingsSectionId.NotificationsAndAlerts);
+        Assert.True(viewModel.HasChanges);
+        viewModel.NotificationMode = NotificationMode.NativeToast;
+        viewModel.AlertOnOwnedPrComments = false;
+        Assert.True(viewModel.HasChanges);
+
+        viewModel.SelectSection(SettingsSectionId.AppearanceAndStartup);
+        Assert.True(viewModel.HasChanges);
+        viewModel.ThemeMode = ThemeMode.Dark;
+        viewModel.StartWithWindows = true;
+        Assert.True(viewModel.HasChanges);
+
+        viewModel.SelectSection(SettingsSectionId.LocalAiTriage);
+        Assert.True(viewModel.HasChanges);
+        viewModel.TriageEnabled = true;
+        viewModel.TriageTimeoutSecondsText = "12";
+        Assert.True(viewModel.HasChanges);
+
+        var saved = viewModel.TrySave();
+
+        Assert.True(saved);
+        Assert.False(viewModel.HasChanges);
+        Assert.Equal("https://dev.azure.com/updated", configService.Current.OrganizationUrl);
+        Assert.Equal(90, configService.Current.PollIntervalSeconds);
+        Assert.Equal(NotificationMode.NativeToast, configService.Current.NotificationMode);
+        Assert.False(configService.Current.AlertOnOwnedPrComments);
+        Assert.Equal(ThemeMode.Dark, configService.Current.ThemeMode);
+        Assert.True(configService.Current.StartWithWindows);
+        Assert.True(configService.Current.TriageEnabled);
+        Assert.Equal(12, configService.Current.TriageTimeoutSeconds);
+        Assert.Equal([true], startupService.SetEnabledCalls);
+    }
+
+    [Fact]
+    public void TrySave_WithErrorsInNonActiveCategories_SurfacesPerSectionCountsAndOffScreenSummary()
+    {
+        var configService = new JsonConfigService(ConfigPath);
+        configService.Save(new AppConfig
+        {
+            OrganizationUrl = "https://dev.azure.com/contoso",
+            PollIntervalSeconds = 60,
+            TriageTimeoutSeconds = 8
+        });
+
+        var viewModel = new SettingsViewModel(configService, new FakeStartupRegistrationService());
+
+        viewModel.OrganizationUrl = "http://insecure";
+        viewModel.PollIntervalSecondsText = "5";
+
+        viewModel.SelectSection(SettingsSectionId.LocalAiTriage);
+        viewModel.TriageTimeoutSecondsText = "999";
+
+        viewModel.SelectSection(SettingsSectionId.AppearanceAndStartup);
+
+        var saved = viewModel.TrySave();
+
+        Assert.False(saved);
+        Assert.Equal(SettingsSectionId.AppearanceAndStartup, viewModel.SelectedSectionId);
+        Assert.True(viewModel.HasValidationErrors);
+
+        var azureSection = viewModel.GetSection(SettingsSectionId.AzureDevOps);
+        var notificationsSection = viewModel.GetSection(SettingsSectionId.NotificationsAndAlerts);
+        var appearanceSection = viewModel.GetSection(SettingsSectionId.AppearanceAndStartup);
+        var triageSection = viewModel.GetSection(SettingsSectionId.LocalAiTriage);
+
+        Assert.True(azureSection.HasErrors);
+        Assert.Equal(2, azureSection.ErrorCount);
+        Assert.True(triageSection.HasErrors);
+        Assert.Equal(1, triageSection.ErrorCount);
+        Assert.False(notificationsSection.HasErrors);
+        Assert.Equal(0, notificationsSection.ErrorCount);
+        Assert.False(appearanceSection.HasErrors);
+        Assert.Equal(0, appearanceSection.ErrorCount);
+
+        Assert.True(viewModel.HasOffScreenValidationErrors);
+        Assert.NotNull(viewModel.OffScreenValidationErrorSummary);
+        Assert.Contains("Azure DevOps", viewModel.OffScreenValidationErrorSummary);
+        Assert.Contains("Local AI Triage", viewModel.OffScreenValidationErrorSummary);
+
+        viewModel.SelectSection(SettingsSectionId.AzureDevOps);
+        Assert.True(viewModel.HasOffScreenValidationErrors);
+        Assert.NotNull(viewModel.OffScreenValidationErrorSummary);
+        Assert.Contains("Local AI Triage", viewModel.OffScreenValidationErrorSummary);
+        Assert.DoesNotContain("Azure DevOps", viewModel.OffScreenValidationErrorSummary);
+
+        viewModel.OrganizationUrl = "https://dev.azure.com/contoso";
+        viewModel.PollIntervalSecondsText = "60";
+        viewModel.SelectSection(SettingsSectionId.LocalAiTriage);
+        viewModel.TriageTimeoutSecondsText = "10";
+
+        Assert.True(viewModel.TrySave());
+        Assert.False(viewModel.HasValidationErrors);
+        Assert.All(viewModel.Sections, section =>
+        {
+            Assert.Equal(0, section.ErrorCount);
+            Assert.False(section.HasErrors);
+        });
+        Assert.False(viewModel.HasOffScreenValidationErrors);
+        Assert.Null(viewModel.OffScreenValidationErrorSummary);
+    }
+
+    [Fact]
+    public void Validate_MapsErrorsForNotificationsAndAppearanceCategoriesAndClearsOnReload()
+    {
+        var configService = new JsonConfigService(ConfigPath);
+        configService.Save(new AppConfig
+        {
+            OrganizationUrl = "https://dev.azure.com/contoso",
+            ThemeMode = ThemeMode.System
+        });
+
+        var viewModel = new SettingsViewModel(configService, new FakeStartupRegistrationService());
+
+        viewModel.CustomSoundPath = "bad\0sound.wav";
+        viewModel.ThemeMode = (ThemeMode)99;
+
+        Assert.Equal(SettingsSectionId.AzureDevOps, viewModel.SelectedSectionId);
+        Assert.False(viewModel.Validate());
+        Assert.True(viewModel.HasValidationErrors);
+
+        Assert.Equal(0, viewModel.GetSection(SettingsSectionId.AzureDevOps).ErrorCount);
+        Assert.Equal(1, viewModel.GetSection(SettingsSectionId.NotificationsAndAlerts).ErrorCount);
+        Assert.True(viewModel.GetSection(SettingsSectionId.NotificationsAndAlerts).HasErrors);
+        Assert.Equal(1, viewModel.GetSection(SettingsSectionId.AppearanceAndStartup).ErrorCount);
+        Assert.True(viewModel.GetSection(SettingsSectionId.AppearanceAndStartup).HasErrors);
+        Assert.Equal(0, viewModel.GetSection(SettingsSectionId.LocalAiTriage).ErrorCount);
+        Assert.True(viewModel.HasOffScreenValidationErrors);
+        Assert.NotNull(viewModel.OffScreenValidationErrorSummary);
+        Assert.Contains("Notifications & Alerts", viewModel.OffScreenValidationErrorSummary);
+        Assert.Contains("Appearance & Startup", viewModel.OffScreenValidationErrorSummary);
+
+        viewModel.LoadFromCurrentConfig();
+
+        Assert.False(viewModel.HasValidationErrors);
+        Assert.All(viewModel.Sections, section =>
+        {
+            Assert.Equal(0, section.ErrorCount);
+            Assert.False(section.HasErrors);
+        });
+        Assert.False(viewModel.HasOffScreenValidationErrors);
+        Assert.Null(viewModel.OffScreenValidationErrorSummary);
+    }
+
+    [Fact]
+    public void SettingsWindowXaml_WiresSideMenuNavigationCategoryPanelsAndErrorBadges()
+    {
+        var repoRoot = FindRepositoryRoot();
+        var xamlPath = Path.Combine(repoRoot, "src", "Addor", "Settings", "SettingsWindow.xaml");
+        var xaml = File.ReadAllText(xamlPath);
+
+        Assert.Contains("NavigationListBox", xaml);
+        Assert.Contains("SelectedSection", xaml);
+        Assert.Contains("AzureDevOpsSectionPanel", xaml);
+        Assert.Contains("NotificationsAndAlertsSectionPanel", xaml);
+        Assert.Contains("AppearanceAndStartupSectionPanel", xaml);
+        Assert.Contains("LocalAiTriageSectionPanel", xaml);
+        Assert.Contains("HasErrors", xaml);
+        Assert.Contains("ErrorCount", xaml);
+        Assert.Contains("OffScreenValidationErrorSummary", xaml);
+    }
+
+    private static string FindRepositoryRoot()
+    {
+        var current = new DirectoryInfo(AppContext.BaseDirectory);
+        while (current is not null)
+        {
+            if (File.Exists(Path.Combine(current.FullName, "Addor.sln")))
+            {
+                return current.FullName;
+            }
+
+            current = current.Parent;
+        }
+
+        throw new DirectoryNotFoundException("Could not locate Addor.sln from test base directory.");
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_tempDir))
