@@ -1,5 +1,6 @@
 using System.Net.Http;
 using Addor.Core.Auth;
+using Addor.Core.ClaudeCode;
 using Addor.Core.Configuration;
 using Addor.Core.Infrastructure;
 using Addor.Core.Logging;
@@ -202,6 +203,28 @@ public static class AddorCoreServiceCollectionExtensions
             sp.GetRequiredService<ILogger<StartupRegistrationService>>()));
         services.AddSingleton<IThemeService, ThemeService>();
         services.AddSingleton<IAppLifecycle, AppLifecycle>();
+
+        // Claude Code
+        services.AddSingleton<ITerminalProcessStarter, SystemTerminalProcessStarter>();
+        services.AddSingleton<IClaudeSessionLauncher>(sp => new ClaudeSessionLauncher(
+            sp.GetRequiredService<ITerminalProcessStarter>(),
+            sp.GetRequiredService<ILogger<ClaudeSessionLauncher>>()));
+        services.AddSingleton<IClaudeRetargetSuggestionService>(sp =>
+        {
+            var suggestionHttpClient = new HttpClient(new SocketsHttpHandler
+            {
+                PooledConnectionLifetime = TimeSpan.FromMinutes(2),
+                AllowAutoRedirect = false
+            })
+            {
+                Timeout = Timeout.InfiniteTimeSpan
+            };
+
+            return new OpenAiCompatibleClaudeRetargetSuggestionService(
+                suggestionHttpClient,
+                sp.GetRequiredService<IConfigService>(),
+                sp.GetRequiredService<ILogger<OpenAiCompatibleClaudeRetargetSuggestionService>>());
+        });
 
         return services;
     }

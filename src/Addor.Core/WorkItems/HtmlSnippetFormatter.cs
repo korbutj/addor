@@ -10,7 +10,7 @@ namespace Addor.Core.WorkItems;
 public static partial class HtmlSnippetFormatter
 {
     public const int DefaultMaxSnippetLength = 200;
-    public const int DefaultMaxFullMessageLength = 4000;
+    public const int DefaultMaxFullMessageLength = int.MaxValue;
 
     /// <summary>
     /// Strips HTML tags, decodes HTML entities, collapses whitespace, and truncates to <paramref name="maxLength"/>.

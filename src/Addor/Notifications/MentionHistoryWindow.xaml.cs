@@ -1,3 +1,4 @@
+using Addor.Core.ClaudeCode;
 using Addor.Core.Notifications;
 using System.Globalization;
 using Binding = System.Windows.Data.Binding;
@@ -25,11 +26,15 @@ namespace Addor.Notifications;
 public partial class MentionHistoryWindow : Window
 {
     private readonly MentionHistoryViewModel _viewModel;
+    private readonly IClaudeRetargetDialogService? _retargetDialogService;
     private bool _isClosing;
 
-    public MentionHistoryWindow(MentionHistoryViewModel viewModel)
+    public MentionHistoryWindow(
+        MentionHistoryViewModel viewModel,
+        IClaudeRetargetDialogService? retargetDialogService = null)
     {
         _viewModel = viewModel ?? throw new ArgumentNullException(nameof(viewModel));
+        _retargetDialogService = retargetDialogService;
 
         InitializeComponent();
 
@@ -88,11 +93,46 @@ public partial class MentionHistoryWindow : Window
         }
     }
 
+    private void OnExpandFullMessageClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: MentionNotificationViewModel mention })
+        {
+            var fullMessage = string.IsNullOrWhiteSpace(mention.FullMessage)
+                ? mention.Snippet
+                : mention.FullMessage;
+            var fullMessageWindow = new FullMessageWindow(new FullMessageViewModel(
+                mention.SourceBadgeText,
+                mention.ItemReference,
+                mention.Title,
+                mention.AuthorDisplayName,
+                fullMessage,
+                () => _viewModel.OpenMention(mention.Id),
+                _retargetDialogService is null
+                    ? null
+                    : () => _retargetDialogService.ShowRetargetDialog(mention.ToNotification())));
+            fullMessageWindow.Show();
+            fullMessageWindow.Activate();
+        }
+    }
+
     private async void OnRetriageMentionClick(object sender, RoutedEventArgs e)
     {
         if (sender is FrameworkElement { Tag: string mentionId })
         {
             await _viewModel.RetriageItemAsync(mentionId);
+        }
+    }
+
+    private void OnRetargetToClaudeClick(object sender, RoutedEventArgs e)
+    {
+        if (_retargetDialogService is null)
+        {
+            return;
+        }
+
+        if (sender is FrameworkElement { DataContext: MentionNotificationViewModel mention })
+        {
+            _retargetDialogService.ShowRetargetDialog(mention.ToNotification());
         }
     }
 

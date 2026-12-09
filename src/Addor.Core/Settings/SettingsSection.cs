@@ -10,7 +10,8 @@ public enum SettingsSectionId
     AzureDevOps,
     NotificationsAndAlerts,
     AppearanceAndStartup,
-    LocalAiTriage
+    LocalAiTriage,
+    RepositoriesAndClaudeCode
 }
 
 /// <summary>

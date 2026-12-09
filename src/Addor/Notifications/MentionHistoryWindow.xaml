@@ -650,10 +650,10 @@
                                             </TextBlock.Style>
                                         </TextBlock>
 
-                                        <!-- Inline Full-Message Peek Panel -->
+                                        <!-- Inline Full-Message Peek Panel (rendered Markdown) -->
                                         <Border x:Name="PeekPanelBorder"
                                                 Visibility="{Binding IsPeekExpanded, Converter={StaticResource BooleanToVisibilityConverter}}"
-                                                MaxHeight="180"
+                                                MaxHeight="200"
                                                 Background="{DynamicResource SurfaceSubtleBrush}"
                                                 BorderBrush="{DynamicResource CardBorderBrush}"
                                                 BorderThickness="1"
@@ -661,21 +661,37 @@
                                                 Padding="8,6"
                                                 Margin="0,4,0,0"
                                                 Cursor="Arrow">
-                                            <TextBox IsReadOnly="True"
-                                                     Text="{Binding FullMessage, Mode=OneWay}"
-                                                     TextWrapping="Wrap"
-                                                     AcceptsReturn="True"
-                                                     VerticalScrollBarVisibility="Auto"
-                                                     HorizontalScrollBarVisibility="Disabled"
-                                                     BorderThickness="0"
-                                                     Background="Transparent"
-                                                     Padding="0"
-                                                     FontSize="12"
-                                                     Foreground="{DynamicResource PrimaryTextBrush}"
-                                                     CaretBrush="{DynamicResource PrimaryTextBrush}"
-                                                     SelectionBrush="{DynamicResource AccentBrush}"
-                                                     MaxHeight="164"
-                                                     Cursor="IBeam" />
+                                            <Grid>
+                                                <Grid.RowDefinitions>
+                                                    <RowDefinition Height="*" />
+                                                    <RowDefinition Height="Auto" />
+                                                </Grid.RowDefinitions>
+                                                <RichTextBox Grid.Row="0"
+                                                             IsReadOnly="True"
+                                                             IsDocumentEnabled="True"
+                                                             IsUndoEnabled="False"
+                                                             local:MarkdownBehavior.Markdown="{Binding FullMessage, Mode=OneWay}"
+                                                             VerticalScrollBarVisibility="Auto"
+                                                             HorizontalScrollBarVisibility="Disabled"
+                                                             BorderThickness="0"
+                                                             Background="Transparent"
+                                                             Padding="0"
+                                                             FontSize="12"
+                                                             Foreground="{DynamicResource PrimaryTextBrush}"
+                                                             CaretBrush="{DynamicResource PrimaryTextBrush}"
+                                                             SelectionBrush="{DynamicResource AccentBrush}"
+                                                             MaxHeight="152"
+                                                             Cursor="IBeam" />
+                                                <Button Grid.Row="1"
+                                                        HorizontalAlignment="Right"
+                                                        Content="Open Full View"
+                                                        Style="{StaticResource SecondaryCardActionButtonStyle}"
+                                                        FontSize="10.5"
+                                                        Padding="7,2"
+                                                        Margin="0,6,0,0"
+                                                        ToolTip="Open the entire message in a resizable window"
+                                                        Click="OnExpandFullMessageClick" />
+                                            </Grid>
                                         </Border>
 
                                         <!-- Card Actions -->
@@ -702,6 +718,13 @@
                                                     Margin="6,0,0,0"
                                                     Tag="{Binding Id}"
                                                     Click="OnRetriageMentionClick" />
+
+                                            <Button x:Name="RetargetClaudeButton"
+                                                    Content="Claude"
+                                                    ToolTip="Re-target to a new Claude Code session"
+                                                    Style="{StaticResource SecondaryCardActionButtonStyle}"
+                                                    Margin="6,0,0,0"
+                                                    Click="OnRetargetToClaudeClick" />
                                         </StackPanel>
                                     </StackPanel>
                                 </Grid>

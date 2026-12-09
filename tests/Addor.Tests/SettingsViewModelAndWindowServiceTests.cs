@@ -615,7 +615,8 @@ public sealed class SettingsViewModelAndWindowServiceTests : IDisposable
                 SettingsSectionId.AzureDevOps,
                 SettingsSectionId.NotificationsAndAlerts,
                 SettingsSectionId.AppearanceAndStartup,
-                SettingsSectionId.LocalAiTriage
+                SettingsSectionId.LocalAiTriage,
+                SettingsSectionId.RepositoriesAndClaudeCode
             ],
             viewModel.Sections.Select(section => section.Id).ToArray());
 
@@ -625,6 +626,7 @@ public sealed class SettingsViewModelAndWindowServiceTests : IDisposable
         Assert.False(viewModel.IsNotificationsAndAlertsSectionSelected);
         Assert.False(viewModel.IsAppearanceAndStartupSectionSelected);
         Assert.False(viewModel.IsLocalAiTriageSectionSelected);
+        Assert.False(viewModel.IsRepositoriesAndClaudeCodeSectionSelected);
 
         foreach (var section in viewModel.Sections)
         {
@@ -879,9 +881,84 @@ public sealed class SettingsViewModelAndWindowServiceTests : IDisposable
         Assert.Contains("NotificationsAndAlertsSectionPanel", xaml);
         Assert.Contains("AppearanceAndStartupSectionPanel", xaml);
         Assert.Contains("LocalAiTriageSectionPanel", xaml);
+        Assert.Contains("RepositoriesAndClaudeCodeSectionPanel", xaml);
         Assert.Contains("HasErrors", xaml);
         Assert.Contains("ErrorCount", xaml);
         Assert.Contains("OffScreenValidationErrorSummary", xaml);
+    }
+
+    [Fact]
+    public void RepositoriesAndClaudeCodeSection_SelectAddEditRemoveAndSave_PersistsChanges()
+    {
+        var configService = new JsonConfigService(ConfigPath);
+        configService.Save(new AppConfig
+        {
+            OrganizationUrl = "https://dev.azure.com/contoso"
+        });
+
+        var viewModel = new SettingsViewModel(configService, new FakeStartupRegistrationService());
+        var raisedProperties = new List<string>();
+        viewModel.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName is not null)
+            {
+                raisedProperties.Add(e.PropertyName);
+            }
+        };
+
+        viewModel.SelectSection(SettingsSectionId.RepositoriesAndClaudeCode);
+        Assert.True(viewModel.IsRepositoriesAndClaudeCodeSectionSelected);
+        Assert.Contains(nameof(SettingsViewModel.IsRepositoriesAndClaudeCodeSectionSelected), raisedProperties);
+
+        var row1 = viewModel.AddRepositoryMapping("addor", @"C:\repos\addor", "WPF tray app");
+        var row2 = viewModel.AddRepositoryMapping("temp", @"C:\repos\temp", "Remove me");
+        Assert.True(viewModel.HasChanges);
+
+        viewModel.RemoveRepositoryMapping(row2);
+        row1.Description = "Updated description";
+        viewModel.ClaudeTerminalPreference = ClaudeTerminalPreference.WindowsTerminal;
+        viewModel.ClaudeCliCommand = "claude-dev";
+
+        Assert.True(viewModel.TrySave());
+        Assert.False(viewModel.HasChanges);
+
+        var saved = configService.Current;
+        Assert.Equal(ClaudeTerminalPreference.WindowsTerminal, saved.ClaudeTerminalPreference);
+        Assert.Equal("claude-dev", saved.ClaudeCliCommand);
+        var savedMapping = Assert.Single(saved.RepositoryMappings);
+        Assert.Equal("addor", savedMapping.Name);
+        Assert.Equal(@"C:\repos\addor", savedMapping.LocalPath);
+        Assert.Equal("Updated description", savedMapping.Description);
+    }
+
+    [Fact]
+    public void RepositoriesAndClaudeCodeSection_ValidationErrorsRouteToRowsAndSectionBadge()
+    {
+        var configService = new JsonConfigService(ConfigPath);
+        configService.Save(new AppConfig
+        {
+            OrganizationUrl = "https://dev.azure.com/contoso"
+        });
+
+        var viewModel = new SettingsViewModel(configService, new FakeStartupRegistrationService());
+        var badRow = viewModel.AddRepositoryMapping("", "relative/path", "Bad");
+        var dup1 = viewModel.AddRepositoryMapping("Addor", @"C:\repos\addor", "First");
+        var dup2 = viewModel.AddRepositoryMapping("addor", @"C:\repos\addor2", "Dup");
+        viewModel.ClaudeCliCommand = "claude\nbad";
+
+        Assert.False(viewModel.TrySave());
+        Assert.True(viewModel.HasValidationErrors);
+        Assert.False(string.IsNullOrEmpty(badRow.NameError));
+        Assert.False(string.IsNullOrEmpty(badRow.LocalPathError));
+        Assert.True(badRow.HasErrors);
+        Assert.Null(dup1.NameError);
+        Assert.False(string.IsNullOrEmpty(dup2.NameError));
+        Assert.False(string.IsNullOrEmpty(viewModel.ClaudeCliCommandError));
+
+        var section = viewModel.GetSection(SettingsSectionId.RepositoriesAndClaudeCode);
+        Assert.Equal(4, section.ErrorCount);
+        Assert.True(section.HasErrors);
+        Assert.True(viewModel.HasOffScreenValidationErrors);
     }
 
     private static string FindRepositoryRoot()

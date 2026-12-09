@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Globalization;
 using System.Runtime.CompilerServices;
@@ -26,6 +27,11 @@ public sealed record ThemeModeOption(ThemeMode Mode, string DisplayName);
 public sealed record TriageFallbackCategoryOption(NotificationTriageCategory Category, string DisplayName);
 
 /// <summary>
+/// Represents a selectable terminal preference entry for launching Claude Code sessions.
+/// </summary>
+public sealed record ClaudeTerminalOption(ClaudeTerminalPreference Preference, string DisplayName);
+
+/// <summary>
 /// View model backing the Addor Settings dialog with inline validation and live config persistence.
 /// </summary>
 public sealed class SettingsViewModel : INotifyPropertyChanged
@@ -51,6 +57,14 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
         new(NotificationTriageCategory.H00man, "H00man (safe default)"),
         new(NotificationTriageCategory.Ai, "AI"),
         new(NotificationTriageCategory.Unknown, "None (Unknown)")
+    ];
+
+    private static readonly IReadOnlyList<ClaudeTerminalOption> ClaudeTerminalOptions =
+    [
+        new(ClaudeTerminalPreference.Auto, "Auto (Windows Terminal -> PowerShell -> CMD)"),
+        new(ClaudeTerminalPreference.WindowsTerminal, "Windows Terminal (wt.exe)"),
+        new(ClaudeTerminalPreference.PowerShell, "PowerShell (pwsh / powershell)"),
+        new(ClaudeTerminalPreference.Cmd, "Command Prompt (cmd.exe)")
     ];
 
     private readonly IConfigService _configService;
@@ -85,6 +99,8 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
     private string _triageModelName = AppConfig.DefaultTriageModelName;
     private string _triageTimeoutSecondsText = AppConfig.DefaultTriageTimeoutSeconds.ToString(CultureInfo.InvariantCulture);
     private NotificationTriageCategory _triageFallbackCategory = NotificationTriageCategory.H00man;
+    private ClaudeTerminalPreference _claudeTerminalPreference = ClaudeTerminalPreference.Auto;
+    private string _claudeCliCommand = AppConfig.DefaultClaudeCliCommand;
     private bool _isTestingTriageConnection;
     private bool _isRetriagingAllItems;
     private string? _triageConnectionStatusMessage;
@@ -109,6 +125,9 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
     private string _baselineTriageModelName = AppConfig.DefaultTriageModelName;
     private string _baselineTriageTimeoutSecondsText = AppConfig.DefaultTriageTimeoutSeconds.ToString(CultureInfo.InvariantCulture);
     private NotificationTriageCategory _baselineTriageFallbackCategory = NotificationTriageCategory.H00man;
+    private ClaudeTerminalPreference _baselineClaudeTerminalPreference = ClaudeTerminalPreference.Auto;
+    private string _baselineClaudeCliCommand = AppConfig.DefaultClaudeCliCommand;
+    private IReadOnlyList<RepositoryMapping> _baselineRepositoryMappings = [];
     private bool _isLoadingConfig;
     private bool _hasChanges;
 
@@ -121,6 +140,8 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
     private string? _triageModelNameError;
     private string? _triageTimeoutError;
     private string? _triageFallbackCategoryError;
+    private string? _claudeTerminalPreferenceError;
+    private string? _claudeCliCommandError;
     private string? _startupRegistrationWarning;
     private string? _generalError;
     private bool _hasValidationErrors;
@@ -145,7 +166,8 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
             new SettingsSectionItem(SettingsSectionId.AzureDevOps, "Azure DevOps", "Organization, directory, projects, and polling"),
             new SettingsSectionItem(SettingsSectionId.NotificationsAndAlerts, "Notifications & Alerts", "Delivery mode, sounds, and alert triggers"),
             new SettingsSectionItem(SettingsSectionId.AppearanceAndStartup, "Appearance & Startup", "App theme and Windows startup"),
-            new SettingsSectionItem(SettingsSectionId.LocalAiTriage, "Local AI Triage", "Local Qwen / OpenAI-compatible classifier")
+            new SettingsSectionItem(SettingsSectionId.LocalAiTriage, "Local AI Triage", "Local Qwen / OpenAI-compatible classifier"),
+            new SettingsSectionItem(SettingsSectionId.RepositoriesAndClaudeCode, "Repositories & Claude", "Local repo folders, descriptions, and terminal launch")
         ];
         _selectedSection = _sections[0];
         _selectedSection.IsSelected = true;
@@ -164,6 +186,10 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
     public IReadOnlyList<ThemeModeOption> ThemeModes => ThemeModeOptions;
 
     public IReadOnlyList<TriageFallbackCategoryOption> TriageFallbackCategories => TriageFallbackCategoryOptions;
+
+    public IReadOnlyList<ClaudeTerminalOption> AvailableClaudeTerminalPreferences => ClaudeTerminalOptions;
+
+    public ObservableCollection<RepositoryMappingEditorViewModel> RepositoryMappings { get; } = [];
 
     public IReadOnlyList<SettingsSectionItem> Sections => _sections;
 
@@ -194,6 +220,7 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
             OnPropertyChanged(nameof(IsNotificationsAndAlertsSectionSelected));
             OnPropertyChanged(nameof(IsAppearanceAndStartupSectionSelected));
             OnPropertyChanged(nameof(IsLocalAiTriageSectionSelected));
+            OnPropertyChanged(nameof(IsRepositoriesAndClaudeCodeSectionSelected));
             OnPropertyChanged(nameof(HasOffScreenValidationErrors));
             OnPropertyChanged(nameof(OffScreenValidationErrorSummary));
         }
@@ -212,6 +239,8 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
     public bool IsAppearanceAndStartupSectionSelected => _selectedSection.Id == SettingsSectionId.AppearanceAndStartup;
 
     public bool IsLocalAiTriageSectionSelected => _selectedSection.Id == SettingsSectionId.LocalAiTriage;
+
+    public bool IsRepositoriesAndClaudeCodeSectionSelected => _selectedSection.Id == SettingsSectionId.RepositoriesAndClaudeCode;
 
     public bool HasOffScreenValidationErrors => _sections.Any(IsOffScreenSectionWithErrors);
 
@@ -495,6 +524,65 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
         private set => SetProperty(ref _triageFallbackCategoryError, value);
     }
 
+    public ClaudeTerminalPreference ClaudeTerminalPreference
+    {
+        get => _claudeTerminalPreference;
+        set => SetEditableProperty(ref _claudeTerminalPreference, value);
+    }
+
+    public string ClaudeCliCommand
+    {
+        get => _claudeCliCommand;
+        set => SetEditableProperty(ref _claudeCliCommand, value ?? string.Empty);
+    }
+
+    public string? ClaudeTerminalPreferenceError
+    {
+        get => _claudeTerminalPreferenceError;
+        private set => SetProperty(ref _claudeTerminalPreferenceError, value);
+    }
+
+    public string? ClaudeCliCommandError
+    {
+        get => _claudeCliCommandError;
+        private set => SetProperty(ref _claudeCliCommandError, value);
+    }
+
+    public RepositoryMappingEditorViewModel AddRepositoryMapping(
+        string name = "",
+        string localPath = "",
+        string description = "")
+    {
+        var item = new RepositoryMappingEditorViewModel(
+            new RepositoryMapping
+            {
+                Name = name,
+                LocalPath = localPath,
+                Description = description
+            },
+            OnRepositoryMappingChanged);
+        RepositoryMappings.Add(item);
+        if (!_isLoadingConfig)
+        {
+            UpdateHasChanges();
+        }
+
+        return item;
+    }
+
+    public void RemoveRepositoryMapping(RepositoryMappingEditorViewModel? mapping)
+    {
+        if (mapping is null)
+        {
+            return;
+        }
+
+        if (RepositoryMappings.Remove(mapping) && !_isLoadingConfig)
+        {
+            UpdateHasChanges();
+        }
+    }
+
     public string? StartupRegistrationWarning
     {
         get => _startupRegistrationWarning;
@@ -561,6 +649,16 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
             TriageModelName = current.TriageModelName ?? string.Empty;
             TriageTimeoutSecondsText = current.TriageTimeoutSeconds.ToString(CultureInfo.InvariantCulture);
             TriageFallbackCategory = current.TriageFallbackCategory;
+            ClaudeTerminalPreference = current.ClaudeTerminalPreference;
+            ClaudeCliCommand = string.IsNullOrWhiteSpace(current.ClaudeCliCommand)
+                ? AppConfig.DefaultClaudeCliCommand
+                : current.ClaudeCliCommand;
+
+            RepositoryMappings.Clear();
+            foreach (var mapping in current.RepositoryMappings ?? [])
+            {
+                RepositoryMappings.Add(new RepositoryMappingEditorViewModel(mapping, OnRepositoryMappingChanged));
+            }
         }
         finally
         {
@@ -830,7 +928,10 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
             TriageEndpointUrl = TriageEndpointUrl,
             TriageModelName = TriageModelName,
             TriageTimeoutSeconds = isTriageTimeoutInteger ? triageTimeout : AppConfig.DefaultTriageTimeoutSeconds,
-            TriageFallbackCategory = TriageFallbackCategory
+            TriageFallbackCategory = TriageFallbackCategory,
+            ClaudeTerminalPreference = ClaudeTerminalPreference,
+            ClaudeCliCommand = ClaudeCliCommand,
+            RepositoryMappings = RepositoryMappings.Select(m => m.ToModel()).ToArray()
         };
 
         var validation = _configService.Validate(candidate, allowEmptyOrganizationUrl: false);
@@ -879,10 +980,19 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
                 case nameof(AppConfig.TriageFallbackCategory):
                     TriageFallbackCategoryError = error.Message;
                     break;
+                case nameof(AppConfig.ClaudeTerminalPreference):
+                    ClaudeTerminalPreferenceError = error.Message;
+                    break;
+                case nameof(AppConfig.ClaudeCliCommand):
+                    ClaudeCliCommandError = error.Message;
+                    break;
                 default:
-                    GeneralError = string.IsNullOrEmpty(GeneralError)
-                        ? error.Message
-                        : $"{GeneralError}; {error.Message}";
+                    if (!TryApplyRepositoryMappingError(error))
+                    {
+                        GeneralError = string.IsNullOrEmpty(GeneralError)
+                            ? error.Message
+                            : $"{GeneralError}; {error.Message}";
+                    }
                     break;
             }
         }
@@ -905,6 +1015,13 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
         TriageModelNameError = null;
         TriageTimeoutError = null;
         TriageFallbackCategoryError = null;
+        ClaudeTerminalPreferenceError = null;
+        ClaudeCliCommandError = null;
+        foreach (var mapping in RepositoryMappings)
+        {
+            mapping.NameError = null;
+            mapping.LocalPathError = null;
+        }
         GeneralError = null;
         HasValidationErrors = false;
         UpdateSectionValidationSummaries();
@@ -922,6 +1039,9 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
             !string.IsNullOrEmpty(TriageModelNameError) ||
             !string.IsNullOrEmpty(TriageTimeoutError) ||
             !string.IsNullOrEmpty(TriageFallbackCategoryError) ||
+            !string.IsNullOrEmpty(ClaudeTerminalPreferenceError) ||
+            !string.IsNullOrEmpty(ClaudeCliCommandError) ||
+            RepositoryMappings.Any(m => m.HasErrors) ||
             !string.IsNullOrEmpty(GeneralError);
 
         UpdateSectionValidationSummaries();
@@ -944,6 +1064,13 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
                 TriageModelNameError,
                 TriageTimeoutError,
                 TriageFallbackCategoryError);
+
+        var repoErrorCount = CountNonEmpty(ClaudeTerminalPreferenceError, ClaudeCliCommandError);
+        foreach (var mapping in RepositoryMappings)
+        {
+            repoErrorCount += CountNonEmpty(mapping.NameError, mapping.LocalPathError);
+        }
+        GetSection(SettingsSectionId.RepositoriesAndClaudeCode).ErrorCount = repoErrorCount;
 
         OnPropertyChanged(nameof(HasOffScreenValidationErrors));
         OnPropertyChanged(nameof(OffScreenValidationErrorSummary));
@@ -987,10 +1114,14 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
         _baselineTriageModelName = _triageModelName;
         _baselineTriageTimeoutSecondsText = _triageTimeoutSecondsText;
         _baselineTriageFallbackCategory = _triageFallbackCategory;
+        _baselineClaudeTerminalPreference = _claudeTerminalPreference;
+        _baselineClaudeCliCommand = _claudeCliCommand;
+        _baselineRepositoryMappings = RepositoryMappings.Select(m => m.ToModel()).ToArray();
     }
 
     private void UpdateHasChanges()
     {
+        var currentMappings = RepositoryMappings.Select(m => m.ToModel()).ToArray();
         HasChanges =
             !string.Equals(_organizationUrl, _baselineOrganizationUrl, StringComparison.Ordinal) ||
             !string.Equals(_azureTenant, _baselineAzureTenant, StringComparison.Ordinal) ||
@@ -1010,7 +1141,52 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
             !string.Equals(_triageEndpointUrl, _baselineTriageEndpointUrl, StringComparison.Ordinal) ||
             !string.Equals(_triageModelName, _baselineTriageModelName, StringComparison.Ordinal) ||
             !string.Equals(_triageTimeoutSecondsText, _baselineTriageTimeoutSecondsText, StringComparison.Ordinal) ||
-            _triageFallbackCategory != _baselineTriageFallbackCategory;
+            _triageFallbackCategory != _baselineTriageFallbackCategory ||
+            _claudeTerminalPreference != _baselineClaudeTerminalPreference ||
+            !string.Equals(_claudeCliCommand, _baselineClaudeCliCommand, StringComparison.Ordinal) ||
+            !currentMappings.SequenceEqual(_baselineRepositoryMappings);
+    }
+
+    private void OnRepositoryMappingChanged()
+    {
+        if (!_isLoadingConfig)
+        {
+            UpdateHasChanges();
+        }
+    }
+
+    private bool TryApplyRepositoryMappingError(ConfigValidationError error)
+    {
+        const string prefix = $"{nameof(AppConfig.RepositoryMappings)}[";
+        if (!error.Field.StartsWith(prefix, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var closeBracket = error.Field.IndexOf(']', prefix.Length);
+        if (closeBracket < 0 ||
+            !int.TryParse(error.Field[prefix.Length..closeBracket], NumberStyles.Integer, CultureInfo.InvariantCulture, out var index) ||
+            index < 0 ||
+            index >= RepositoryMappings.Count)
+        {
+            return false;
+        }
+
+        var propertySuffix = error.Field[(closeBracket + 1)..];
+        var row = RepositoryMappings[index];
+        if (string.Equals(propertySuffix, $".{nameof(RepositoryMapping.Name)}", StringComparison.Ordinal))
+        {
+            row.NameError = error.Message;
+            return true;
+        }
+
+        if (string.Equals(propertySuffix, $".{nameof(RepositoryMapping.LocalPath)}", StringComparison.Ordinal))
+        {
+            row.LocalPathError = error.Message;
+            return true;
+        }
+
+        return false;
     }
 
     private bool SetEditableProperty<T>(ref T field, T value, [CallerMemberName] string? propertyName = null)

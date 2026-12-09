@@ -19,6 +19,9 @@ public partial class AlertBannerWindow : Window
 
         InitializeComponent();
         DataContext = _viewModel;
+        RetargetClaudeButton.Visibility = _viewModel.CanRetargetToClaude
+            ? System.Windows.Visibility.Visible
+            : System.Windows.Visibility.Collapsed;
     }
 
     private void OnOpenClick(object sender, RoutedEventArgs e)
@@ -49,6 +52,25 @@ public partial class AlertBannerWindow : Window
     private void OnPeekClick(object sender, RoutedEventArgs e)
     {
         _viewModel.TogglePeek();
+    }
+
+    private void OnRetargetToClaudeClick(object sender, RoutedEventArgs e)
+    {
+        _viewModel.RetargetToClaude();
+    }
+
+    private void OnExpandFullMessageClick(object sender, RoutedEventArgs e)
+    {
+        var fullMessageWindow = new FullMessageWindow(new FullMessageViewModel(
+            _viewModel.SourceBadgeText,
+            _viewModel.ItemReference,
+            _viewModel.Title,
+            _viewModel.AuthorDisplayName,
+            _viewModel.FullMessage,
+            _viewModel.Open,
+            _viewModel.CanRetargetToClaude ? _viewModel.RetargetToClaude : null));
+        fullMessageWindow.Show();
+        fullMessageWindow.Activate();
     }
 }
 

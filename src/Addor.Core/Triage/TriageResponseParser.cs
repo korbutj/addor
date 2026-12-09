@@ -132,7 +132,7 @@ public static partial class TriageResponseParser
         return new NotificationTriageResult(Parse(rawContent, fallback), []);
     }
 
-    private static string StripCodeFences(string input)
+    internal static string StripCodeFences(string input)
     {
         var trimmed = input.Trim();
         if (!trimmed.StartsWith("```", StringComparison.Ordinal))
@@ -155,7 +155,7 @@ public static partial class TriageResponseParser
         return trimmed.Trim();
     }
 
-    private static string? ExtractJsonObject(string text)
+    internal static string? ExtractJsonObject(string text)
     {
         var start = text.IndexOf('{');
         var end = text.LastIndexOf('}');
@@ -167,7 +167,7 @@ public static partial class TriageResponseParser
         return text[start..(end + 1)];
     }
 
-    private static string StripThinkBlocks(string input)
+    internal static string StripThinkBlocks(string input)
     {
         var withoutClosedBlocks = ClosedThinkBlockRegex().Replace(input, string.Empty);
         var unclosedMatch = OpenThinkTagRegex().Match(withoutClosedBlocks);

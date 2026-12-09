@@ -1,3 +1,4 @@
+using Addor.Core.ClaudeCode;
 using Addor.Core.Notifications;
 using Addor.Tray;
 using Addor.Core.Tray;
@@ -65,6 +66,7 @@ public sealed class MentionHistoryPopoverService : IMentionHistoryPopoverService
     private readonly Func<PopoverBounds> _workAreaProvider;
     private readonly ILogger<MentionHistoryPopoverService>? _logger;
     private readonly INotificationTriageService? _triageService;
+    private readonly IClaudeRetargetDialogService? _retargetDialogService;
 
     private IMentionHistoryWindowHandle? _activeWindow;
     private MentionHistoryViewModel? _activeViewModel;
@@ -79,12 +81,14 @@ public sealed class MentionHistoryPopoverService : IMentionHistoryPopoverService
         Func<MentionHistoryViewModel, IMentionHistoryWindowHandle>? windowFactory = null,
         Func<PopoverBounds>? workAreaProvider = null,
         ILogger<MentionHistoryPopoverService>? logger = null,
-        INotificationTriageService? triageService = null)
+        INotificationTriageService? triageService = null,
+        IClaudeRetargetDialogService? retargetDialogService = null)
     {
         _notificationService = notificationService ?? throw new ArgumentNullException(nameof(notificationService));
         _uiDispatcher = uiDispatcher ?? throw new ArgumentNullException(nameof(uiDispatcher));
         _timeProvider = timeProvider ?? TimeProvider.System;
-        _windowFactory = windowFactory ?? (viewModel => new WpfMentionHistoryWindowHandle(new MentionHistoryWindow(viewModel)));
+        _retargetDialogService = retargetDialogService;
+        _windowFactory = windowFactory ?? (viewModel => new WpfMentionHistoryWindowHandle(new MentionHistoryWindow(viewModel, _retargetDialogService)));
         _workAreaProvider = workAreaProvider ?? GetPrimaryWorkAreaBounds;
         _logger = logger;
         _triageService = triageService;

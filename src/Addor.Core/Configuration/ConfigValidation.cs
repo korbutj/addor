@@ -92,6 +92,29 @@ public static class AppConfigValidator
         var normalizedTriageEndpointUrl = (config.TriageEndpointUrl ?? string.Empty).Trim().TrimEnd('/');
         var normalizedTriageModelName = (config.TriageModelName ?? string.Empty).Trim();
 
+        var normalizedMappings = new List<RepositoryMapping>();
+        if (config.RepositoryMappings is not null)
+        {
+            foreach (var mapping in config.RepositoryMappings)
+            {
+                if (mapping is null)
+                {
+                    continue;
+                }
+
+                normalizedMappings.Add(new RepositoryMapping
+                {
+                    Name = (mapping.Name ?? string.Empty).Trim(),
+                    LocalPath = NormalizeLocalPath(mapping.LocalPath),
+                    Description = (mapping.Description ?? string.Empty).Trim()
+                });
+            }
+        }
+
+        var normalizedClaudeCliCommand = string.IsNullOrWhiteSpace(config.ClaudeCliCommand)
+            ? AppConfig.DefaultClaudeCliCommand
+            : config.ClaudeCliCommand.Trim();
+
         return config with
         {
             OrganizationUrl = normalizedOrgUrl,
@@ -99,7 +122,9 @@ public static class AppConfigValidator
             Projects = normalizedProjects.ToArray(),
             CustomSoundPath = normalizedSoundPath,
             TriageEndpointUrl = normalizedTriageEndpointUrl,
-            TriageModelName = normalizedTriageModelName
+            TriageModelName = normalizedTriageModelName,
+            RepositoryMappings = normalizedMappings.ToArray(),
+            ClaudeCliCommand = normalizedClaudeCliCommand
         };
     }
 
@@ -202,8 +227,78 @@ public static class AppConfigValidator
                 "Triage model name is required when local AI triage is enabled."));
         }
 
+        if (!Enum.IsDefined(normalized.ClaudeTerminalPreference))
+        {
+            errors.Add(new ConfigValidationError(
+                nameof(AppConfig.ClaudeTerminalPreference),
+                $"Invalid Claude terminal preference '{normalized.ClaudeTerminalPreference}'."));
+        }
+
+        if (string.IsNullOrWhiteSpace(normalized.ClaudeCliCommand) ||
+            normalized.ClaudeCliCommand.Any(char.IsControl) ||
+            normalized.ClaudeCliCommand.IndexOfAny(Path.GetInvalidPathChars()) >= 0)
+        {
+            errors.Add(new ConfigValidationError(
+                nameof(AppConfig.ClaudeCliCommand),
+                "Claude CLI command must be non-empty and cannot contain invalid or control characters."));
+        }
+
+        var invalidPathChars = Path.GetInvalidPathChars();
+        var seenRepoNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (var i = 0; i < normalized.RepositoryMappings.Count; i++)
+        {
+            var mapping = normalized.RepositoryMappings[i];
+            var nameField = $"{nameof(AppConfig.RepositoryMappings)}[{i}].{nameof(RepositoryMapping.Name)}";
+            var pathField = $"{nameof(AppConfig.RepositoryMappings)}[{i}].{nameof(RepositoryMapping.LocalPath)}";
+
+            if (string.IsNullOrWhiteSpace(mapping.Name))
+            {
+                errors.Add(new ConfigValidationError(nameField, "Repository name is required."));
+            }
+            else if (!seenRepoNames.Add(mapping.Name))
+            {
+                errors.Add(new ConfigValidationError(nameField, $"Duplicate repository name '{mapping.Name}'."));
+            }
+
+            if (string.IsNullOrWhiteSpace(mapping.LocalPath))
+            {
+                errors.Add(new ConfigValidationError(pathField, "Repository local path is required."));
+            }
+            else if (mapping.LocalPath.IndexOfAny(invalidPathChars) >= 0)
+            {
+                errors.Add(new ConfigValidationError(pathField, "Repository local path contains invalid path characters."));
+            }
+            else if (!Path.IsPathFullyQualified(mapping.LocalPath))
+            {
+                errors.Add(new ConfigValidationError(pathField, "Repository local path must be a fully qualified path."));
+            }
+        }
+
         return errors.Count == 0
             ? ConfigValidationResult.Valid
             : new ConfigValidationResult(errors);
+    }
+
+    private static string NormalizeLocalPath(string? path)
+    {
+        var trimmed = (path ?? string.Empty).Trim();
+        if (trimmed.Length == 0)
+        {
+            return string.Empty;
+        }
+
+        if (trimmed.IndexOfAny(Path.GetInvalidPathChars()) >= 0)
+        {
+            return trimmed;
+        }
+
+        var rootLength = Path.GetPathRoot(trimmed)?.Length ?? 0;
+        while (trimmed.Length > rootLength &&
+               (trimmed.EndsWith('\\') || trimmed.EndsWith('/')))
+        {
+            trimmed = trimmed[..^1];
+        }
+
+        return trimmed;
     }
 }

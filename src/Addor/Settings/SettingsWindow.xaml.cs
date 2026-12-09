@@ -3,6 +3,7 @@ using System.IO;
 using Addor.Themes;
 using Addor.Core.Themes;
 using OpenFileDialog = Microsoft.Win32.OpenFileDialog;
+using OpenFolderDialog = Microsoft.Win32.OpenFolderDialog;
 using RoutedEventArgs = System.Windows.RoutedEventArgs;
 using Window = System.Windows.Window;
 
@@ -115,6 +116,50 @@ public partial class SettingsWindow : Window
     private async void OnRetriageAllItemsClick(object sender, RoutedEventArgs e)
     {
         await _viewModel.RetriageAllItemsAsync();
+    }
+
+    private void OnAddRepositoryMappingClick(object sender, RoutedEventArgs e)
+    {
+        _viewModel.AddRepositoryMapping();
+    }
+
+    private void OnRemoveRepositoryMappingClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is System.Windows.FrameworkElement { Tag: RepositoryMappingEditorViewModel mapping })
+        {
+            _viewModel.RemoveRepositoryMapping(mapping);
+        }
+    }
+
+    private void OnBrowseRepositoryFolderClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not System.Windows.FrameworkElement { Tag: RepositoryMappingEditorViewModel mapping })
+        {
+            return;
+        }
+
+        var dialog = new OpenFolderDialog
+        {
+            Title = "Select Repository Folder"
+        };
+
+        if (!string.IsNullOrWhiteSpace(mapping.LocalPath) && Directory.Exists(mapping.LocalPath))
+        {
+            dialog.InitialDirectory = mapping.LocalPath;
+        }
+
+        if (dialog.ShowDialog(this) == true)
+        {
+            mapping.LocalPath = dialog.FolderName;
+            if (string.IsNullOrWhiteSpace(mapping.Name))
+            {
+                var folderName = Path.GetFileName(dialog.FolderName.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+                if (!string.IsNullOrWhiteSpace(folderName))
+                {
+                    mapping.Name = folderName;
+                }
+            }
+        }
     }
 
     private void OnSaveSucceeded(object? sender, EventArgs e)

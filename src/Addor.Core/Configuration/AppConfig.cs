@@ -15,6 +15,7 @@ public sealed record AppConfig
     public const int MinTriageTimeoutSeconds = 2;
     public const int MaxTriageTimeoutSeconds = 60;
     public const int DefaultTriageTimeoutSeconds = 8;
+    public const string DefaultClaudeCliCommand = "claude";
 
     public string OrganizationUrl { get; init; } = string.Empty;
 
@@ -54,6 +55,12 @@ public sealed record AppConfig
 
     public NotificationTriageCategory TriageFallbackCategory { get; init; } = NotificationTriageCategory.H00man;
 
+    public IReadOnlyList<RepositoryMapping> RepositoryMappings { get; init; } = [];
+
+    public ClaudeTerminalPreference ClaudeTerminalPreference { get; init; } = ClaudeTerminalPreference.Auto;
+
+    public string ClaudeCliCommand { get; init; } = DefaultClaudeCliCommand;
+
     /// <summary>
     /// Creates a new <see cref="AppConfig"/> instance populated with default values.
     /// </summary>
@@ -89,7 +96,10 @@ public sealed record AppConfig
             && string.Equals(TriageEndpointUrl, other.TriageEndpointUrl, StringComparison.Ordinal)
             && string.Equals(TriageModelName, other.TriageModelName, StringComparison.Ordinal)
             && TriageTimeoutSeconds == other.TriageTimeoutSeconds
-            && TriageFallbackCategory == other.TriageFallbackCategory;
+            && TriageFallbackCategory == other.TriageFallbackCategory
+            && RepositoryMappings.SequenceEqual(other.RepositoryMappings)
+            && ClaudeTerminalPreference == other.ClaudeTerminalPreference
+            && string.Equals(ClaudeCliCommand, other.ClaudeCliCommand, StringComparison.Ordinal);
     }
 
     public override int GetHashCode()
@@ -118,6 +128,13 @@ public sealed record AppConfig
         hash.Add(TriageModelName, StringComparer.Ordinal);
         hash.Add(TriageTimeoutSeconds);
         hash.Add(TriageFallbackCategory);
+        hash.Add(RepositoryMappings.Count);
+        foreach (var mapping in RepositoryMappings)
+        {
+            hash.Add(mapping);
+        }
+        hash.Add(ClaudeTerminalPreference);
+        hash.Add(ClaudeCliCommand, StringComparer.Ordinal);
         return hash.ToHashCode();
     }
 }

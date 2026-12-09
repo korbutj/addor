@@ -855,6 +855,127 @@
                                 </TextBlock.Style>
                             </TextBlock>
                         </StackPanel>
+
+                        <!-- Category 5: Repositories & Claude Code -->
+                        <StackPanel x:Name="RepositoriesAndClaudeCodeSectionPanel"
+                                    Visibility="{Binding IsRepositoriesAndClaudeCodeSectionSelected, Converter={StaticResource BoolToVisibilityConverter}}">
+                            <TextBlock Style="{StaticResource HelperHintStyle}"
+                                       Margin="0,0,0,14"
+                                       Text="Map repository names to local folders and describe what each repo contains so local Qwen can suggest the right target repository and starter prompt for Claude Code." />
+
+                            <StackPanel Margin="0,0,0,12">
+                                <TextBlock Style="{StaticResource SectionLabelStyle}"
+                                           Text="Terminal Host Preference" />
+                                <ComboBox x:Name="ClaudeTerminalPreferenceComboBox"
+                                          ItemsSource="{Binding AvailableClaudeTerminalPreferences}"
+                                          DisplayMemberPath="DisplayName"
+                                          SelectedValuePath="Preference"
+                                          SelectedValue="{Binding ClaudeTerminalPreference}" />
+                                <TextBlock Style="{StaticResource InlineErrorTextStyle}"
+                                           Text="{Binding ClaudeTerminalPreferenceError}" />
+                            </StackPanel>
+
+                            <StackPanel Margin="0,0,0,16">
+                                <TextBlock Style="{StaticResource SectionLabelStyle}"
+                                           Text="Claude CLI Command" />
+                                <TextBox x:Name="ClaudeCliCommandTextBox"
+                                         Text="{Binding ClaudeCliCommand, UpdateSourceTrigger=PropertyChanged}" />
+                                <TextBlock Style="{StaticResource HelperHintStyle}"
+                                           Text="Executable name or full path (default: claude)." />
+                                <TextBlock Style="{StaticResource InlineErrorTextStyle}"
+                                           Text="{Binding ClaudeCliCommandError}" />
+                            </StackPanel>
+
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0"
+                                           Style="{StaticResource SectionLabelStyle}"
+                                           VerticalAlignment="Center"
+                                           Margin="0"
+                                           Text="Repository Mappings" />
+                                <Button Grid.Column="1"
+                                        x:Name="AddRepositoryMappingButton"
+                                        Content="Add Repository"
+                                        Padding="12,5"
+                                        Click="OnAddRepositoryMappingClick" />
+                            </Grid>
+
+                            <ItemsControl x:Name="RepositoryMappingsItemsControl"
+                                          ItemsSource="{Binding RepositoryMappings}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Background="{DynamicResource CardBackgroundBrush}"
+                                                BorderBrush="{DynamicResource CardBorderBrush}"
+                                                BorderThickness="1"
+                                                CornerRadius="6"
+                                                Padding="12"
+                                                Margin="0,0,0,10">
+                                            <StackPanel>
+                                                <Grid Margin="0,0,0,8">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <StackPanel Grid.Column="0" Margin="0,0,8,0">
+                                                        <TextBlock Style="{StaticResource SectionLabelStyle}"
+                                                                   Text="Repository Name" />
+                                                        <TextBox Background="{DynamicResource InputBackgroundBrush}"
+                                                                 Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" />
+                                                        <TextBlock Style="{StaticResource InlineErrorTextStyle}"
+                                                                   Text="{Binding NameError}" />
+                                                    </StackPanel>
+                                                    <Button Grid.Column="1"
+                                                            Content="Remove"
+                                                            VerticalAlignment="Top"
+                                                            Margin="0,20,0,0"
+                                                            Padding="10,4"
+                                                            Tag="{Binding}"
+                                                            Click="OnRemoveRepositoryMappingClick" />
+                                                </Grid>
+
+                                                <StackPanel Margin="0,0,0,8">
+                                                    <TextBlock Style="{StaticResource SectionLabelStyle}"
+                                                               Text="Local Folder Path" />
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="*" />
+                                                            <ColumnDefinition Width="Auto" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <TextBox Grid.Column="0"
+                                                                 Background="{DynamicResource InputBackgroundBrush}"
+                                                                 Text="{Binding LocalPath, UpdateSourceTrigger=PropertyChanged}" />
+                                                        <Button Grid.Column="1"
+                                                                Content="Browse..."
+                                                                Margin="8,0,0,0"
+                                                                Padding="10,4"
+                                                                Tag="{Binding}"
+                                                                Click="OnBrowseRepositoryFolderClick" />
+                                                    </Grid>
+                                                    <TextBlock Style="{StaticResource InlineErrorTextStyle}"
+                                                               Text="{Binding LocalPathError}" />
+                                                    <TextBlock Style="{StaticResource InlineWarningTextStyle}"
+                                                               Text="{Binding PathWarning}" />
+                                                </StackPanel>
+
+                                                <StackPanel>
+                                                    <TextBlock Style="{StaticResource SectionLabelStyle}"
+                                                               Text="Description (for Qwen matching)" />
+                                                    <TextBox Background="{DynamicResource InputBackgroundBrush}"
+                                                             AcceptsReturn="True"
+                                                             TextWrapping="Wrap"
+                                                             MinHeight="54"
+                                                             VerticalScrollBarVisibility="Auto"
+                                                             Text="{Binding Description, UpdateSourceTrigger=PropertyChanged}" />
+                                                </StackPanel>
+                                            </StackPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
                     </Grid>
                 </ScrollViewer>
             </Grid>

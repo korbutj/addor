@@ -3,6 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:local="clr-namespace:Addor.Notifications"
         xmlns:notifications="clr-namespace:Addor.Core.Notifications;assembly=Addor.Core"
         mc:Ignorable="d"
         Title="Addor Alert"
@@ -328,7 +329,7 @@
                            MaxHeight="50"
                            Margin="0,0,0,6" />
 
-                <!-- Full Message Inline Peek (capped & scrollable) -->
+                <!-- Full Message Inline Peek (capped & scrollable, rendered Markdown) -->
                 <Border x:Name="PeekMessageBorder"
                         Visibility="{Binding IsPeekExpanded, Converter={StaticResource BooleanToVisibilityConverter}}"
                         Background="{DynamicResource SurfaceSubtleBrush}"
@@ -337,16 +338,39 @@
                         CornerRadius="5"
                         Padding="8,6"
                         Margin="0,0,0,6">
-                    <ScrollViewer MaxHeight="180"
-                                  VerticalScrollBarVisibility="Auto"
-                                  HorizontalScrollBarVisibility="Disabled"
-                                  Focusable="False">
-                        <TextBlock Text="{Binding FullMessage}"
-                                   FontSize="12"
-                                   Foreground="{DynamicResource BodyTextBrush}"
-                                   TextWrapping="Wrap"
-                                   LineHeight="16.5" />
-                    </ScrollViewer>
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <RichTextBox x:Name="PeekMarkdownViewer"
+                                     Grid.Row="0"
+                                     IsReadOnly="True"
+                                     IsDocumentEnabled="True"
+                                     IsUndoEnabled="False"
+                                     local:MarkdownBehavior.Markdown="{Binding FullMessage, Mode=OneWay}"
+                                     VerticalScrollBarVisibility="Auto"
+                                     HorizontalScrollBarVisibility="Disabled"
+                                     BorderThickness="0"
+                                     Background="Transparent"
+                                     Padding="0"
+                                     FontSize="12"
+                                     Foreground="{DynamicResource BodyTextBrush}"
+                                     CaretBrush="{DynamicResource BodyTextBrush}"
+                                     SelectionBrush="{DynamicResource AccentBrush}"
+                                     MaxHeight="180"
+                                     Cursor="IBeam" />
+                        <Button x:Name="ExpandFullMessageButton"
+                                Grid.Row="1"
+                                HorizontalAlignment="Right"
+                                Content="Open Full View"
+                                Style="{StaticResource SecondaryActionButtonStyle}"
+                                FontSize="10.5"
+                                Padding="7,2"
+                                Margin="0,6,0,0"
+                                ToolTip="Open the entire message in a resizable window"
+                                Click="OnExpandFullMessageClick" />
+                    </Grid>
                 </Border>
 
                 <!-- Action Buttons -->
@@ -357,11 +381,19 @@
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
 
-                    <Button x:Name="OpenButton"
-                            Grid.Column="0"
-                            Content="Open in Browser"
-                            Style="{StaticResource PrimaryActionButtonStyle}"
-                            Click="OnOpenClick" />
+                    <StackPanel Grid.Column="0"
+                                Orientation="Horizontal">
+                        <Button x:Name="OpenButton"
+                                Content="Open in Browser"
+                                Style="{StaticResource PrimaryActionButtonStyle}"
+                                Click="OnOpenClick" />
+                        <Button x:Name="RetargetClaudeButton"
+                                Content="Claude"
+                                ToolTip="Re-target to a new Claude Code session"
+                                Style="{StaticResource SecondaryActionButtonStyle}"
+                                Margin="4,0,0,0"
+                                Click="OnRetargetToClaudeClick" />
+                    </StackPanel>
 
                     <StackPanel Grid.Column="1"
                                 Orientation="Horizontal"

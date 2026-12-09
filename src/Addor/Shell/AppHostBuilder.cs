@@ -1,4 +1,6 @@
+using Addor.ClaudeCode;
 using Addor.Core.Auth;
+using Addor.Core.ClaudeCode;
 using Addor.Core.Configuration;
 using Addor.Core.Infrastructure;
 using Addor.Core.Logging;
@@ -54,13 +56,21 @@ public static class AppHostBuilder
 
                 // Windows / WPF / WinForms / UWP implementations
                 services.AddSingleton<IUiThreadDispatcher, WpfUiThreadDispatcher>();
+                services.AddSingleton<IClaudeRetargetDialogService>(sp =>
+                    new ClaudeRetargetDialogService(
+                        sp.GetRequiredService<IConfigService>(),
+                        sp.GetRequiredService<IClaudeRetargetSuggestionService>(),
+                        sp.GetRequiredService<IClaudeSessionLauncher>(),
+                        sp.GetRequiredService<IUiThreadDispatcher>(),
+                        sp.GetRequiredService<IThemeService>()));
                 services.AddSingleton<ITrayController, TrayController>();
                 services.AddSingleton<IAlertBannerManager>(sp =>
                     new AlertBannerManager(
                         sp.GetRequiredService<INotificationService>(),
                         sp.GetRequiredService<TimeProvider>(),
                         sp.GetRequiredService<IUiThreadDispatcher>(),
-                        logger: sp.GetRequiredService<ILogger<AlertBannerManager>>()));
+                        logger: sp.GetRequiredService<ILogger<AlertBannerManager>>(),
+                        retargetDialogService: sp.GetRequiredService<IClaudeRetargetDialogService>()));
                 services.AddSingleton<IAlertSoundPlayer>(sp =>
                     new AlertSoundPlayer(
                         sp.GetRequiredService<IConfigService>(),
@@ -76,7 +86,8 @@ public static class AppHostBuilder
                         sp.GetRequiredService<IUiThreadDispatcher>(),
                         sp.GetRequiredService<TimeProvider>(),
                         logger: sp.GetRequiredService<ILogger<MentionHistoryPopoverService>>(),
-                        triageService: sp.GetRequiredService<INotificationTriageService>()));
+                        triageService: sp.GetRequiredService<INotificationTriageService>(),
+                        retargetDialogService: sp.GetRequiredService<IClaudeRetargetDialogService>()));
                 services.AddSingleton<ISettingsWindowService>(sp => new SettingsWindowService(
                     sp.GetRequiredService<IConfigService>(),
                     sp.GetRequiredService<IStartupRegistrationService>(),

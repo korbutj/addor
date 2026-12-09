@@ -11,6 +11,7 @@ public sealed class AlertBannerViewModel : INotifyPropertyChanged
     private readonly Action<string>? _onDismiss;
     private readonly Action<string, TimeSpan>? _onSnooze;
     private readonly Action<string, bool>? _onPeekToggled;
+    private readonly Action<string>? _onRetargetToClaude;
 
     private string _relativeTimestamp;
     private int _queuedOverflowCount;
@@ -21,13 +22,15 @@ public sealed class AlertBannerViewModel : INotifyPropertyChanged
         Action<string>? onOpen = null,
         Action<string>? onDismiss = null,
         Action<string, TimeSpan>? onSnooze = null,
-        Action<string, bool>? onPeekToggled = null)
+        Action<string, bool>? onPeekToggled = null,
+        Action<string>? onRetargetToClaude = null)
     {
         Mention = mention ?? throw new ArgumentNullException(nameof(mention));
         _onOpen = onOpen;
         _onDismiss = onDismiss;
         _onSnooze = onSnooze;
         _onPeekToggled = onPeekToggled;
+        _onRetargetToClaude = onRetargetToClaude;
 
         PreviewText = AlertBannerLayoutCalculator.SanitizePreview(mention.Snippet);
         FullMessage = string.IsNullOrWhiteSpace(mention.FullMessage)
@@ -121,6 +124,13 @@ public sealed class AlertBannerViewModel : INotifyPropertyChanged
 
         _onSnooze?.Invoke(Id, duration);
         SnoozeRequested?.Invoke(this, duration);
+    }
+
+    public bool CanRetargetToClaude => _onRetargetToClaude is not null;
+
+    public void RetargetToClaude()
+    {
+        _onRetargetToClaude?.Invoke(Id);
     }
 
     public void TogglePeek() => SetPeekExpanded(!IsPeekExpanded);

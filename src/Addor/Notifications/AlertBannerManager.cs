@@ -1,3 +1,4 @@
+using Addor.Core.ClaudeCode;
 using Addor.Core.Notifications;
 using Addor.Tray;
 using Addor.Core.Tray;
@@ -21,6 +22,7 @@ public sealed class AlertBannerManager : IAlertBannerManager
     private readonly Func<BannerRect> _workAreaProvider;
     private readonly ILogger<AlertBannerManager>? _logger;
     private readonly TimeSpan? _autoDismissDuration;
+    private readonly IClaudeRetargetDialogService? _retargetDialogService;
 
     private readonly List<VisibleBannerEntry> _visibleBanners = [];
     private readonly List<MentionNotificationViewModel> _queuedMentions = [];
@@ -34,7 +36,8 @@ public sealed class AlertBannerManager : IAlertBannerManager
         Func<AlertBannerViewModel, IAlertBannerWindowHandle>? windowFactory = null,
         Func<BannerRect>? workAreaProvider = null,
         ILogger<AlertBannerManager>? logger = null,
-        TimeSpan? autoDismissDuration = null)
+        TimeSpan? autoDismissDuration = null,
+        IClaudeRetargetDialogService? retargetDialogService = null)
     {
         if (autoDismissDuration.HasValue && autoDismissDuration.Value <= TimeSpan.Zero)
         {
@@ -51,6 +54,7 @@ public sealed class AlertBannerManager : IAlertBannerManager
         _workAreaProvider = workAreaProvider ?? GetSystemWorkArea;
         _logger = logger;
         _autoDismissDuration = autoDismissDuration;
+        _retargetDialogService = retargetDialogService;
 
         _notificationService.MentionStateChanged += OnMentionStateChanged;
     }
@@ -238,6 +242,26 @@ public sealed class AlertBannerManager : IAlertBannerManager
         RemoveMentionFromUi(mentionId);
     }
 
+    private void HandleRetargetToClaudeAction(string mentionId)
+    {
+        if (IsDisposed || _retargetDialogService is null)
+        {
+            return;
+        }
+
+        var mention = _visibleBanners
+            .FirstOrDefault(e => string.Equals(e.Mention.Id, mentionId, StringComparison.Ordinal))
+            ?.Mention
+            ?? _queuedMentions.FirstOrDefault(m => string.Equals(m.Id, mentionId, StringComparison.Ordinal));
+        if (mention is null)
+        {
+            return;
+        }
+
+        RemoveMentionFromUi(mentionId);
+        _retargetDialogService.ShowRetargetDialog(mention.ToNotification());
+    }
+
     private void HandleSnoozeAction(string mentionId, TimeSpan duration)
     {
         if (IsDisposed)
@@ -294,7 +318,8 @@ public sealed class AlertBannerManager : IAlertBannerManager
             HandleOpenAction,
             HandleDismissAction,
             HandleSnoozeAction,
-            HandlePeekToggled);
+            HandlePeekToggled,
+            _retargetDialogService is null ? null : HandleRetargetToClaudeAction);
 
         var handle = _windowFactory(viewModel);
         var entry = new VisibleBannerEntry(mention, viewModel, handle);

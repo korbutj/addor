@@ -370,6 +370,153 @@ public sealed class ConfigurationTests : IDisposable
         Assert.Equal("https://dev.azure.com/contoso", loaded.OrganizationUrl);
     }
 
+    [Fact]
+    public void RepositoryMappingsAndClaudeSettings_DefaultsAndEquality_BehaveCorrectly()
+    {
+        var defaults = AppConfig.CreateDefault();
+        Assert.Empty(defaults.RepositoryMappings);
+        Assert.Equal(ClaudeTerminalPreference.Auto, defaults.ClaudeTerminalPreference);
+        Assert.Equal(AppConfig.DefaultClaudeCliCommand, defaults.ClaudeCliCommand);
+
+        var repoA = new RepositoryMapping { Name = "addor", LocalPath = @"C:\repos\addor", Description = "Desktop app" };
+        var repoB = new RepositoryMapping { Name = "api", LocalPath = @"C:\repos\api", Description = "Backend API" };
+
+        var first = defaults with
+        {
+            OrganizationUrl = "https://dev.azure.com/contoso",
+            RepositoryMappings = [repoA, repoB],
+            ClaudeTerminalPreference = ClaudeTerminalPreference.WindowsTerminal,
+            ClaudeCliCommand = "claude-dev"
+        };
+        var same = first with
+        {
+            RepositoryMappings =
+            [
+                new RepositoryMapping { Name = "addor", LocalPath = @"C:\repos\addor", Description = "Desktop app" },
+                new RepositoryMapping { Name = "api", LocalPath = @"C:\repos\api", Description = "Backend API" }
+            ]
+        };
+        var reordered = first with { RepositoryMappings = [repoB, repoA] };
+        var diffTerminal = first with { ClaudeTerminalPreference = ClaudeTerminalPreference.PowerShell };
+        var diffCli = first with { ClaudeCliCommand = "claude" };
+
+        Assert.Equal(first, same);
+        Assert.Equal(first.GetHashCode(), same.GetHashCode());
+        Assert.NotEqual(first, reordered);
+        Assert.NotEqual(first, diffTerminal);
+        Assert.NotEqual(first, diffCli);
+    }
+
+    [Fact]
+    public void Normalize_TrimsRepositoryMappingsAndDefaultsBlankClaudeCliCommand()
+    {
+        var config = new AppConfig
+        {
+            OrganizationUrl = "https://dev.azure.com/contoso",
+            ClaudeCliCommand = "   ",
+            RepositoryMappings =
+            [
+                null!,
+                new RepositoryMapping
+                {
+                    Name = "  addor  ",
+                    LocalPath = @"  C:\repos\addor\\  ",
+                    Description = "  Tray app  "
+                },
+                new RepositoryMapping
+                {
+                    Name = "root",
+                    LocalPath = @"C:\",
+                    Description = ""
+                }
+            ]
+        };
+
+        var normalized = AppConfigValidator.Normalize(config);
+
+        Assert.Equal(AppConfig.DefaultClaudeCliCommand, normalized.ClaudeCliCommand);
+        Assert.Equal(2, normalized.RepositoryMappings.Count);
+        Assert.Equal("addor", normalized.RepositoryMappings[0].Name);
+        Assert.Equal(@"C:\repos\addor", normalized.RepositoryMappings[0].LocalPath);
+        Assert.Equal("Tray app", normalized.RepositoryMappings[0].Description);
+        Assert.Equal(@"C:\", normalized.RepositoryMappings[1].LocalPath);
+    }
+
+    [Fact]
+    public void Validate_InvalidRepositoryMappingsAndClaudeSettings_ReturnsIndexedErrors()
+    {
+        var invalidChar = Path.GetInvalidPathChars()[0];
+        var config = new AppConfig
+        {
+            OrganizationUrl = "https://dev.azure.com/contoso",
+            ClaudeTerminalPreference = (ClaudeTerminalPreference)999,
+            ClaudeCliCommand = "claude\n--bad",
+            RepositoryMappings =
+            [
+                new RepositoryMapping { Name = " ", LocalPath = "relative/path" },
+                new RepositoryMapping { Name = "Addor", LocalPath = @"C:\repos\addor" },
+                new RepositoryMapping { Name = "addor", LocalPath = $"C:\\repos\\bad{invalidChar}" },
+                new RepositoryMapping { Name = "EmptyPath", LocalPath = "   " }
+            ]
+        };
+
+        var result = AppConfigValidator.Validate(config);
+
+        Assert.False(result.IsValid);
+        Assert.Contains(result.Errors, e => e.Field == nameof(AppConfig.ClaudeTerminalPreference));
+        Assert.Contains(result.Errors, e => e.Field == nameof(AppConfig.ClaudeCliCommand));
+        Assert.Contains(result.Errors, e => e.Field == "RepositoryMappings[0].Name");
+        Assert.Contains(result.Errors, e => e.Field == "RepositoryMappings[0].LocalPath");
+        Assert.Contains(result.Errors, e => e.Field == "RepositoryMappings[2].Name");
+        Assert.Contains(result.Errors, e => e.Field == "RepositoryMappings[2].LocalPath");
+        Assert.Contains(result.Errors, e => e.Field == "RepositoryMappings[3].LocalPath");
+    }
+
+    [Fact]
+    public void JsonConfigService_RoundTripsRepositoryMappingsAndHandlesLegacyConfig()
+    {
+        Directory.CreateDirectory(_tempDir);
+        const string legacyJson = """
+            {
+              "organizationUrl": "https://dev.azure.com/contoso",
+              "projects": ["Core"]
+            }
+            """;
+        File.WriteAllText(ConfigPath, legacyJson);
+
+        var service = new JsonConfigService(ConfigPath);
+        var legacyLoaded = service.Load();
+
+        Assert.Empty(legacyLoaded.RepositoryMappings);
+        Assert.Equal(ClaudeTerminalPreference.Auto, legacyLoaded.ClaudeTerminalPreference);
+        Assert.Equal(AppConfig.DefaultClaudeCliCommand, legacyLoaded.ClaudeCliCommand);
+
+        var updated = legacyLoaded with
+        {
+            ClaudeTerminalPreference = ClaudeTerminalPreference.WindowsTerminal,
+            ClaudeCliCommand = "claude",
+            RepositoryMappings =
+            [
+                new RepositoryMapping
+                {
+                    Name = "addor",
+                    LocalPath = @"C:\repos\addor\",
+                    Description = "Windows notification tray app"
+                }
+            ]
+        };
+
+        service.Save(updated);
+        var reloaded = new JsonConfigService(ConfigPath).Load();
+
+        Assert.Equal(ClaudeTerminalPreference.WindowsTerminal, reloaded.ClaudeTerminalPreference);
+        Assert.Equal("claude", reloaded.ClaudeCliCommand);
+        var mapping = Assert.Single(reloaded.RepositoryMappings);
+        Assert.Equal("addor", mapping.Name);
+        Assert.Equal(@"C:\repos\addor", mapping.LocalPath);
+        Assert.Equal("Windows notification tray app", mapping.Description);
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_tempDir))
