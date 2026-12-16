@@ -250,6 +250,129 @@ public sealed class JsonNotificationStateStoreTests : IDisposable
         Assert.False(launched);
     }
 
+    [Fact]
+    public void SaveAndLoad_RoundTripsArchivedAtUtc_AndDefaultsMissingToUnarchived()
+    {
+        var store = new JsonNotificationStateStore(StatePath, logger: NullLogger<JsonNotificationStateStore>.Instance);
+        var t0 = new DateTimeOffset(2026, 12, 14, 10, 0, 0, TimeSpan.Zero);
+
+        var archivedEntry = new NotificationStateEntry
+        {
+            Id = "wi:10:comment:1",
+            SourceKind = NotificationSourceKind.WorkItem,
+            ItemId = 10,
+            SourceLabel = "Bug",
+            Title = "Archived item",
+            MentionedAtUtc = t0,
+            ReceivedAtUtc = t0,
+            ArchivedAtUtc = t0.AddMinutes(5)
+        };
+
+        store.Save([archivedEntry]);
+
+        var reloaded = store.Load();
+        Assert.Single(reloaded);
+        Assert.Equal(t0.AddMinutes(5), reloaded[0].ArchivedAtUtc);
+        Assert.True(reloaded[0].IsArchived);
+
+        // Legacy JSON without archivedAtUtc property loads cleanly as unarchived.
+        var legacyJson = """
+            {
+              "schemaVersion": 1,
+              "entries": [
+                {
+                  "id": "wi:11:comment:1",
+                  "sourceKind": "WorkItem",
+                  "itemId": 11,
+                  "sourceLabel": "Bug",
+                  "title": "Legacy item",
+                  "mentionedAtUtc": "2026-12-14T10:00:00Z",
+                  "receivedAtUtc": "2026-12-14T10:00:00Z",
+                  "isOpened": false,
+                  "isRead": false
+                }
+              ]
+            }
+            """;
+        File.WriteAllText(StatePath, legacyJson);
+
+        var legacyLoaded = store.Load();
+        Assert.Single(legacyLoaded);
+        Assert.Null(legacyLoaded[0].ArchivedAtUtc);
+        Assert.False(legacyLoaded[0].IsArchived);
+    }
+
+    [Fact]
+    public void SaveAndLoad_RoundTripsPriority_AndDefaultsMissingLegacyPriorityToUnknown()
+    {
+        var store = new JsonNotificationStateStore(StatePath, logger: NullLogger<JsonNotificationStateStore>.Instance);
+        var t0 = new DateTimeOffset(2026, 12, 16, 10, 0, 0, TimeSpan.Zero);
+
+        var entries = new List<NotificationStateEntry>
+        {
+            new()
+            {
+                Id = "pr:10:comment:1",
+                SourceKind = NotificationSourceKind.PullRequest,
+                TriageCategory = NotificationTriageCategory.Ai,
+                Priority = NotificationPriority.P2,
+                ItemId = 10,
+                SourceLabel = "PR",
+                Title = "Minor typo",
+                MentionedAtUtc = t0,
+                ReceivedAtUtc = t0
+            },
+            new()
+            {
+                Id = "wi:11:comment:1",
+                SourceKind = NotificationSourceKind.WorkItem,
+                TriageCategory = NotificationTriageCategory.H00man,
+                Priority = NotificationPriority.P0,
+                ItemId = 11,
+                SourceLabel = "Bug",
+                Title = "Critical prod outage",
+                MentionedAtUtc = t0.AddMinutes(-1),
+                ReceivedAtUtc = t0
+            }
+        };
+
+        store.Save(entries);
+
+        var json = File.ReadAllText(StatePath);
+        Assert.Contains("\"priority\": \"P2\"", json, StringComparison.Ordinal);
+        Assert.Contains("\"priority\": \"P0\"", json, StringComparison.Ordinal);
+
+        var reloaded = store.Load();
+        Assert.Equal(2, reloaded.Count);
+        Assert.Equal(NotificationPriority.P2, reloaded[0].Priority);
+        Assert.Equal(NotificationPriority.P0, reloaded[1].Priority);
+
+        const string legacyJsonWithoutPriority = """
+            {
+              "schemaVersion": 1,
+              "entries": [
+                {
+                  "id": "wi:99:comment:1",
+                  "sourceKind": "WorkItem",
+                  "triageCategory": "H00man",
+                  "itemId": 99,
+                  "sourceLabel": "Bug",
+                  "title": "Legacy entry without priority",
+                  "mentionedAtUtc": "2026-12-16T10:00:00Z",
+                  "receivedAtUtc": "2026-12-16T10:00:00Z",
+                  "isOpened": false,
+                  "isRead": false
+                }
+              ]
+            }
+            """;
+        File.WriteAllText(StatePath, legacyJsonWithoutPriority);
+
+        var legacyLoaded = store.Load();
+        var legacyEntry = Assert.Single(legacyLoaded);
+        Assert.Equal(NotificationPriority.Unknown, legacyEntry.Priority);
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_tempDir))

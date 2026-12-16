@@ -269,15 +269,7 @@ public sealed class NotificationCoordinator : IHostedService, IDisposable
 
         try
         {
-            var clampedTimeoutSeconds = Math.Clamp(
-                config.TriageTimeoutSeconds,
-                AppConfig.MinTriageTimeoutSeconds,
-                AppConfig.MaxTriageTimeoutSeconds);
-            var settings = new TriageEndpointSettings(
-                config.TriageEndpointUrl,
-                config.TriageModelName,
-                TimeSpan.FromSeconds(clampedTimeoutSeconds),
-                fallbackCategory);
+            var settings = TriageEndpointSettings.FromConfig(config);
 
             var classificationTasks = notifications.Select(notification =>
                 ClassifyNotificationAsync(notification, settings, shutdownToken));
@@ -351,6 +343,7 @@ public sealed class NotificationCoordinator : IHostedService, IDisposable
             return notification with
             {
                 TriageCategory = triageResult.Category,
+                Priority = triageResult.Priority,
                 Tags = NotificationTagExtractor.MergeTags(notification.Tags, triageResult.Tags)
             };
         }

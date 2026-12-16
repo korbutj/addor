@@ -13,15 +13,18 @@ public sealed class MentionNotificationViewModel : INotifyPropertyChanged
     private bool _isPeekExpanded;
     private bool _isTriaging;
     private NotificationTriageCategory _triageCategory;
+    private NotificationPriority _priority;
     private IReadOnlyList<string> _tags;
     private DateTimeOffset? _openedAtUtc;
     private DateTimeOffset? _dismissedAtUtc;
     private DateTimeOffset? _snoozedUntilUtc;
+    private DateTimeOffset? _archivedAtUtc;
 
     private MentionNotificationViewModel(
         string id,
         NotificationSourceKind sourceKind,
         NotificationTriageCategory triageCategory,
+        NotificationPriority priority,
         IReadOnlyList<string>? tags,
         int itemId,
         string sourceLabel,
@@ -37,11 +40,13 @@ public sealed class MentionNotificationViewModel : INotifyPropertyChanged
         bool isRead,
         DateTimeOffset? openedAtUtc,
         DateTimeOffset? dismissedAtUtc,
-        DateTimeOffset? snoozedUntilUtc)
+        DateTimeOffset? snoozedUntilUtc,
+        DateTimeOffset? archivedAtUtc)
     {
         Id = id;
         SourceKind = sourceKind;
         _triageCategory = triageCategory;
+        _priority = priority;
         _tags = NormalizeTags(tags);
         ItemId = itemId;
         SourceLabel = sourceLabel;
@@ -58,6 +63,7 @@ public sealed class MentionNotificationViewModel : INotifyPropertyChanged
         _openedAtUtc = openedAtUtc;
         _dismissedAtUtc = dismissedAtUtc;
         _snoozedUntilUtc = snoozedUntilUtc;
+        _archivedAtUtc = archivedAtUtc;
         TogglePeekCommand = new RelayCommand(_ => TogglePeek(), _ => HasPeekableMessage);
     }
 
@@ -68,6 +74,21 @@ public sealed class MentionNotificationViewModel : INotifyPropertyChanged
     public NotificationSourceKind SourceKind { get; }
 
     public NotificationTriageCategory TriageCategory => _triageCategory;
+
+    public NotificationPriority Priority => _priority;
+
+    public bool HasPriority => _priority != NotificationPriority.Unknown;
+
+    public bool IsMinorFix => _priority is NotificationPriority.P2 or NotificationPriority.P3;
+
+    public string PriorityBadgeText => _priority switch
+    {
+        NotificationPriority.P0 => "P0",
+        NotificationPriority.P1 => "P1",
+        NotificationPriority.P2 => "P2",
+        NotificationPriority.P3 => "P3",
+        _ => string.Empty
+    };
 
     public IReadOnlyList<string> Tags => _tags;
 
@@ -120,9 +141,13 @@ public sealed class MentionNotificationViewModel : INotifyPropertyChanged
 
     public DateTimeOffset? SnoozedUntilUtc => _snoozedUntilUtc;
 
+    public DateTimeOffset? ArchivedAtUtc => _archivedAtUtc;
+
     public bool IsDismissed => _dismissedAtUtc.HasValue;
 
     public bool IsSnoozed => _snoozedUntilUtc.HasValue;
+
+    public bool IsArchived => _archivedAtUtc.HasValue;
 
     public bool HasPeekableMessage
     {
@@ -200,6 +225,7 @@ public sealed class MentionNotificationViewModel : INotifyPropertyChanged
             entry.Id,
             entry.SourceKind,
             entry.TriageCategory,
+            entry.Priority,
             entry.Tags,
             entry.ItemId,
             entry.SourceLabel,
@@ -215,7 +241,8 @@ public sealed class MentionNotificationViewModel : INotifyPropertyChanged
             entry.IsRead,
             entry.OpenedAtUtc,
             entry.DismissedAtUtc,
-            entry.SnoozedUntilUtc);
+            entry.SnoozedUntilUtc,
+            entry.ArchivedAtUtc);
     }
 
     /// <summary>
@@ -226,6 +253,7 @@ public sealed class MentionNotificationViewModel : INotifyPropertyChanged
         Id = Id,
         SourceKind = SourceKind,
         TriageCategory = _triageCategory,
+        Priority = _priority,
         Tags = _tags,
         ItemId = ItemId,
         SourceLabel = SourceLabel,
@@ -246,6 +274,7 @@ public sealed class MentionNotificationViewModel : INotifyPropertyChanged
         Id = Id,
         SourceKind = SourceKind,
         TriageCategory = _triageCategory,
+        Priority = _priority,
         Tags = _tags,
         ItemId = ItemId,
         SourceLabel = SourceLabel,
@@ -261,7 +290,8 @@ public sealed class MentionNotificationViewModel : INotifyPropertyChanged
         IsRead = _isRead,
         OpenedAtUtc = _openedAtUtc,
         DismissedAtUtc = _dismissedAtUtc,
-        SnoozedUntilUtc = _snoozedUntilUtc
+        SnoozedUntilUtc = _snoozedUntilUtc,
+        ArchivedAtUtc = _archivedAtUtc
     };
 
     internal void ApplyState(NotificationStateEntry entry)
@@ -269,13 +299,15 @@ public sealed class MentionNotificationViewModel : INotifyPropertyChanged
         ArgumentNullException.ThrowIfNull(entry);
 
         ApplyTriageCategory(entry.TriageCategory);
+        ApplyPriority(entry.Priority);
         ApplyTags(entry.Tags);
         ApplyState(
             entry.IsOpened,
             entry.IsRead,
             entry.OpenedAtUtc,
             entry.DismissedAtUtc,
-            entry.SnoozedUntilUtc);
+            entry.SnoozedUntilUtc,
+            entry.ArchivedAtUtc);
     }
 
     internal void ApplyTriageCategory(NotificationTriageCategory triageCategory)
@@ -300,6 +332,31 @@ public sealed class MentionNotificationViewModel : INotifyPropertyChanged
         if (wasUncategorized != IsUncategorized)
         {
             OnPropertyChanged(nameof(IsUncategorized));
+        }
+    }
+
+    internal void ApplyPriority(NotificationPriority priority)
+    {
+        if (_priority == priority)
+        {
+            return;
+        }
+
+        var hadPriority = HasPriority;
+        var wasMinorFix = IsMinorFix;
+        _priority = priority;
+
+        OnPropertyChanged(nameof(Priority));
+        OnPropertyChanged(nameof(PriorityBadgeText));
+
+        if (hadPriority != HasPriority)
+        {
+            OnPropertyChanged(nameof(HasPriority));
+        }
+
+        if (wasMinorFix != IsMinorFix)
+        {
+            OnPropertyChanged(nameof(IsMinorFix));
         }
     }
 
@@ -352,7 +409,8 @@ public sealed class MentionNotificationViewModel : INotifyPropertyChanged
         bool isRead,
         DateTimeOffset? openedAtUtc,
         DateTimeOffset? dismissedAtUtc,
-        DateTimeOffset? snoozedUntilUtc)
+        DateTimeOffset? snoozedUntilUtc,
+        DateTimeOffset? archivedAtUtc)
     {
         if (_isOpened != isOpened)
         {
@@ -392,6 +450,17 @@ public sealed class MentionNotificationViewModel : INotifyPropertyChanged
             if (wasSnoozed != IsSnoozed)
             {
                 OnPropertyChanged(nameof(IsSnoozed));
+            }
+        }
+
+        if (_archivedAtUtc != archivedAtUtc)
+        {
+            var wasArchived = IsArchived;
+            _archivedAtUtc = archivedAtUtc;
+            OnPropertyChanged(nameof(ArchivedAtUtc));
+            if (wasArchived != IsArchived)
+            {
+                OnPropertyChanged(nameof(IsArchived));
             }
         }
     }

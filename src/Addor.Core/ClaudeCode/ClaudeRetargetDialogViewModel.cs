@@ -6,11 +6,22 @@ using Addor.Core.Notifications;
 namespace Addor.Core.ClaudeCode;
 
 /// <summary>
-/// View model backing the editable Claude Code re-target preview dialog.
+/// Display option for selecting a target coding agent.
+/// </summary>
+public sealed record RetargetAgentOption(RetargetAgent Agent, string DisplayName);
+
+/// <summary>
+/// View model backing the editable coding agent re-target preview dialog.
 /// </summary>
 public sealed class ClaudeRetargetDialogViewModel : INotifyPropertyChanged
 {
-    private readonly MentionNotification _notification;
+    private static readonly IReadOnlyList<RetargetAgentOption> AgentOptions =
+    [
+        new(RetargetAgent.Claude, RetargetModelCatalog.GetDisplayName(RetargetAgent.Claude)),
+        new(RetargetAgent.Codex, RetargetModelCatalog.GetDisplayName(RetargetAgent.Codex))
+    ];
+
+    private readonly IReadOnlyList<MentionNotification> _notifications;
     private readonly IConfigService _configService;
     private readonly IClaudeRetargetSuggestionService _suggestionService;
     private readonly IClaudeSessionLauncher _sessionLauncher;
@@ -20,25 +31,52 @@ public sealed class ClaudeRetargetDialogViewModel : INotifyPropertyChanged
     private bool _isFallbackNotice;
     private RepositoryMapping? _selectedRepository;
     private string _targetDirectory = string.Empty;
+    private RetargetAgent _selectedAgent;
+    private string _selectedModel = string.Empty;
+    private RetargetModelLevel? _suggestedModelLevel;
     private string _promptText = string.Empty;
     private string? _errorMessage;
+    private string _lastRegenerationExtraContext = string.Empty;
 
     public ClaudeRetargetDialogViewModel(
         MentionNotification notification,
         IConfigService configService,
         IClaudeRetargetSuggestionService suggestionService,
         IClaudeSessionLauncher sessionLauncher)
+        : this(
+            [notification ?? throw new ArgumentNullException(nameof(notification))],
+            configService,
+            suggestionService,
+            sessionLauncher)
     {
-        _notification = notification ?? throw new ArgumentNullException(nameof(notification));
+    }
+
+    public ClaudeRetargetDialogViewModel(
+        IReadOnlyList<MentionNotification> notifications,
+        IConfigService configService,
+        IClaudeRetargetSuggestionService suggestionService,
+        IClaudeSessionLauncher sessionLauncher)
+    {
+        ArgumentNullException.ThrowIfNull(notifications);
+        if (notifications.Count == 0)
+        {
+            throw new ArgumentException("At least one notification is required.", nameof(notifications));
+        }
+
+        _notifications = notifications.ToArray();
         _configService = configService ?? throw new ArgumentNullException(nameof(configService));
         _suggestionService = suggestionService ?? throw new ArgumentNullException(nameof(suggestionService));
         _sessionLauncher = sessionLauncher ?? throw new ArgumentNullException(nameof(sessionLauncher));
 
-        AvailableRepositories = (_configService.Current.RepositoryMappings ?? []).ToArray();
-        _promptText = ClaudeRetargetFallbackBuilder.BuildPrompt(_notification);
+        var defaultAgent = _configService.Current.DefaultRetargetAgent;
+        _selectedAgent = Enum.IsDefined(defaultAgent) ? defaultAgent : RetargetAgent.Claude;
 
+        AvailableRepositories = (_configService.Current.RepositoryMappings ?? []).ToArray();
+        _promptText = ClaudeRetargetFallbackBuilder.BuildPrompt(_notifications);
+
+        var initialProject = ClaudeRetargetFallbackBuilder.FindFirstProject(_notifications);
         var projectMatch = ClaudeRetargetFallbackBuilder.MatchRepositoryByProject(
-            _notification.Project,
+            initialProject,
             AvailableRepositories);
         if (projectMatch is not null)
         {
@@ -49,22 +87,89 @@ public sealed class ClaudeRetargetDialogViewModel : INotifyPropertyChanged
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
-    public string NotificationTitle => _notification.Title;
+    private MentionNotification PrimaryNotification => _notifications[0];
 
-    public string ItemReference => $"{_notification.SourceLabel} #{_notification.ItemId}";
+    public IReadOnlyList<MentionNotification> Notifications => _notifications;
 
-    public string SourceBadgeText => _notification.SourceKind switch
+    public bool IsBatch => _notifications.Count > 1;
+
+    public int NotificationCount => _notifications.Count;
+
+    public string DialogTitle => IsBatch
+        ? $"Re-target {_notifications.Count} Notifications to Coding Agent"
+        : "Re-target Notification to Coding Agent";
+
+    public string BatchBadgeText => IsBatch ? $"{_notifications.Count} comments" : string.Empty;
+
+    public string NotificationTitle => PrimaryNotification.Title;
+
+    public string ItemReference => $"{PrimaryNotification.SourceLabel} #{PrimaryNotification.ItemId}";
+
+    public string SourceBadgeText => PrimaryNotification.SourceKind switch
     {
         NotificationSourceKind.PullRequest => "PR",
         NotificationSourceKind.WorkItem => "Work Item",
-        _ => _notification.SourceLabel
+        _ => PrimaryNotification.SourceLabel
     };
 
-    public string AuthorDisplayName => _notification.AuthorDisplayName;
+    public string AuthorDisplayName => IsBatch
+        ? $"{_notifications.Count} comments selected"
+        : PrimaryNotification.AuthorDisplayName;
 
-    public string Project => _notification.Project;
+    public string Project => ClaudeRetargetFallbackBuilder.FindFirstProject(_notifications) ?? PrimaryNotification.Project;
 
     public IReadOnlyList<RepositoryMapping> AvailableRepositories { get; }
+
+    public IReadOnlyList<RetargetAgentOption> AvailableAgents => AgentOptions;
+
+    public IReadOnlyList<string> AvailableModels => RetargetModelCatalog.GetSuggestedModels(SelectedAgent);
+
+    public RetargetAgent SelectedAgent
+    {
+        get => _selectedAgent;
+        set
+        {
+            var previousAgent = _selectedAgent;
+            if (!SetProperty(ref _selectedAgent, value))
+            {
+                return;
+            }
+
+            RetargetModelLevel? targetLevel = RetargetModelCatalog.TryGetLevel(previousAgent, _selectedModel, out var currentTier)
+                ? currentTier
+                : _suggestedModelLevel;
+
+            OnPropertyChanged(nameof(AvailableModels));
+            OnPropertyChanged(nameof(LaunchButtonText));
+            SelectedModel = targetLevel.HasValue
+                ? RetargetModelCatalog.GetModelForLevel(value, targetLevel.Value)
+                : string.Empty;
+        }
+    }
+
+    public string SelectedModel
+    {
+        get => _selectedModel;
+        set => SetProperty(ref _selectedModel, value ?? string.Empty);
+    }
+
+    public RetargetModelLevel? SuggestedModelLevel
+    {
+        get => _suggestedModelLevel;
+        private set
+        {
+            if (SetProperty(ref _suggestedModelLevel, value))
+            {
+                OnPropertyChanged(nameof(SuggestedModelLevelText));
+            }
+        }
+    }
+
+    public string? SuggestedModelLevelText => _suggestedModelLevel.HasValue
+        ? $"AI suggested level: {RetargetModelCatalog.GetLevelDisplayLabel(_suggestedModelLevel.Value)}"
+        : null;
+
+    public string LaunchButtonText => RetargetModelCatalog.GetLaunchButtonText(SelectedAgent);
 
     public bool IsLoadingSuggestion
     {
@@ -132,42 +237,81 @@ public sealed class ClaudeRetargetDialogViewModel : INotifyPropertyChanged
 
     public bool CanRegenerate => !IsLoadingSuggestion;
 
+    public string LastRegenerationExtraContext
+    {
+        get => _lastRegenerationExtraContext;
+        private set => SetProperty(ref _lastRegenerationExtraContext, value ?? string.Empty);
+    }
+
     public Task LoadSuggestionAsync(CancellationToken cancellationToken = default) =>
-        RequestSuggestionAsync(cancellationToken);
+        RequestSuggestionAsync(isRegenerate: false, extraContext: null, cancellationToken);
 
     public Task RegenerateSuggestionAsync(CancellationToken cancellationToken = default) =>
-        RequestSuggestionAsync(cancellationToken);
+        RegenerateSuggestionAsync(extraContext: null, cancellationToken);
+
+    public Task RegenerateSuggestionAsync(string? extraContext, CancellationToken cancellationToken = default)
+    {
+        LastRegenerationExtraContext = extraContext ?? string.Empty;
+        return RequestSuggestionAsync(isRegenerate: true, extraContext: extraContext, cancellationToken);
+    }
 
     public ClaudeLaunchResult Launch()
     {
         ErrorMessage = null;
         var config = _configService.Current;
+        var cliCommand = RetargetModelCatalog.GetCliCommand(SelectedAgent, config);
+        var model = string.IsNullOrWhiteSpace(SelectedModel) ? null : SelectedModel.Trim();
         var result = _sessionLauncher.Launch(new ClaudeLaunchRequest(
             WorkingDirectory: TargetDirectory,
             Prompt: PromptText,
             TerminalPreference: config.ClaudeTerminalPreference,
-            ClaudeCliCommand: config.ClaudeCliCommand));
+            ClaudeCliCommand: cliCommand,
+            Agent: SelectedAgent,
+            Model: model));
 
         if (!result.Succeeded)
         {
-            ErrorMessage = result.ErrorMessage ?? "Failed to launch Claude Code session.";
+            ErrorMessage = result.ErrorMessage ?? $"Failed to launch {RetargetModelCatalog.GetDisplayName(SelectedAgent)} session.";
         }
 
         return result;
     }
 
-    private async Task RequestSuggestionAsync(CancellationToken cancellationToken)
+    private async Task RequestSuggestionAsync(
+        bool isRegenerate,
+        string? extraContext,
+        CancellationToken cancellationToken)
     {
         IsLoadingSuggestion = true;
         IsFallbackNotice = false;
-        StatusBannerText = "Asking local Qwen for repository and prompt suggestion...";
+        StatusBannerText = "Asking AI for repository and prompt suggestion...";
         ErrorMessage = null;
 
         try
         {
+            ClaudeRetargetRegenerationContext? regenerationContext = null;
+            if (isRegenerate && !string.IsNullOrWhiteSpace(extraContext))
+            {
+                var currentModelLevel = RetargetModelCatalog.TryGetLevel(SelectedAgent, SelectedModel, out var level)
+                    ? level
+                    : SuggestedModelLevel;
+                regenerationContext = new ClaudeRetargetRegenerationContext(
+                    ExtraContext: extraContext.Trim(),
+                    CurrentRepositoryName: SelectedRepository?.Name,
+                    CurrentModelLevel: currentModelLevel,
+                    CurrentPrompt: PromptText);
+            }
+
             var suggestion = await _suggestionService
-                .SuggestAsync(_notification, cancellationToken)
+                .SuggestAsync(_notifications, regenerationContext, cancellationToken)
                 .ConfigureAwait(true);
+
+            if (isRegenerate && !suggestion.UsedAi)
+            {
+                IsFallbackNotice = true;
+                StatusBannerText = suggestion.FallbackReason ?? "Using deterministic suggestion.";
+                return;
+            }
 
             var matched = FindMatchingRepository(suggestion);
             if (matched is not null)
@@ -184,6 +328,11 @@ public sealed class ClaudeRetargetDialogViewModel : INotifyPropertyChanged
             {
                 PromptText = suggestion.SuggestedPrompt;
             }
+
+            SuggestedModelLevel = suggestion.SuggestedModelLevel;
+            SelectedModel = suggestion.SuggestedModelLevel.HasValue
+                ? RetargetModelCatalog.GetModelForLevel(SelectedAgent, suggestion.SuggestedModelLevel.Value)
+                : string.Empty;
 
             IsFallbackNotice = !suggestion.UsedAi;
             StatusBannerText = suggestion.UsedAi

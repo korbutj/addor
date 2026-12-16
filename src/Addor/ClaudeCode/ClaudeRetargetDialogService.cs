@@ -35,11 +35,22 @@ public sealed class ClaudeRetargetDialogService : IClaudeRetargetDialogService
     public void ShowRetargetDialog(MentionNotification notification)
     {
         ArgumentNullException.ThrowIfNull(notification);
+        ShowRetargetDialog([notification]);
+    }
 
+    public void ShowRetargetDialog(IReadOnlyList<MentionNotification> notifications)
+    {
+        ArgumentNullException.ThrowIfNull(notifications);
+        if (notifications.Count == 0)
+        {
+            throw new ArgumentException("At least one notification is required.", nameof(notifications));
+        }
+
+        var snapshot = notifications.ToArray();
         _uiDispatcher.Invoke(() =>
         {
             var viewModel = new ClaudeRetargetDialogViewModel(
-                notification,
+                snapshot,
                 _configService,
                 _suggestionService,
                 _sessionLauncher);

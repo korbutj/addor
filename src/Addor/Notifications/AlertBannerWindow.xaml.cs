@@ -54,6 +54,16 @@ public partial class AlertBannerWindow : Window
         _viewModel.TogglePeek();
     }
 
+    private void OnPreviousCommentClick(object sender, RoutedEventArgs e)
+    {
+        _viewModel.PreviousComment();
+    }
+
+    private void OnNextCommentClick(object sender, RoutedEventArgs e)
+    {
+        _viewModel.NextComment();
+    }
+
     private void OnRetargetToClaudeClick(object sender, RoutedEventArgs e)
     {
         _viewModel.RetargetToClaude();

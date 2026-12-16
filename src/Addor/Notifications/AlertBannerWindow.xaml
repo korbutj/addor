@@ -173,6 +173,9 @@
                             <Trigger Property="IsPressed" Value="True">
                                 <Setter TargetName="ButtonBorder" Property="Background" Value="{DynamicResource SecondaryButtonPressedBrush}" />
                             </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.45" />
+                            </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
@@ -263,6 +266,53 @@
                            LineHeight="18"
                            MaxHeight="36"
                            Margin="0,0,0,3" />
+
+                <!-- Grouped PR Comment Switcher -->
+                <Grid x:Name="GroupedNavigationBar"
+                      Visibility="{Binding IsGrouped, Converter={StaticResource BooleanToVisibilityConverter}}"
+                      Margin="0,2,0,5">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <Border Grid.Column="0"
+                            Background="{DynamicResource AccentSubtleBackgroundBrush}"
+                            BorderBrush="{DynamicResource AccentSubtleBorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="4"
+                            Padding="6,1.5"
+                            HorizontalAlignment="Left"
+                            VerticalAlignment="Center">
+                        <TextBlock x:Name="CommentPositionText"
+                                   Text="{Binding PositionLabel}"
+                                   FontSize="10.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource AccentTextBrush}" />
+                    </Border>
+
+                    <StackPanel Grid.Column="1"
+                                Orientation="Horizontal"
+                                VerticalAlignment="Center">
+                        <Button x:Name="PreviousCommentButton"
+                                Content="Prev"
+                                IsEnabled="{Binding CanGoPrevious}"
+                                Style="{StaticResource SecondaryActionButtonStyle}"
+                                FontSize="10.5"
+                                Padding="7,1.5"
+                                Margin="0,0,4,0"
+                                ToolTip="Previous comment"
+                                Click="OnPreviousCommentClick" />
+                        <Button x:Name="NextCommentButton"
+                                Content="Next"
+                                IsEnabled="{Binding CanGoNext}"
+                                Style="{StaticResource SecondaryActionButtonStyle}"
+                                FontSize="10.5"
+                                Padding="7,1.5"
+                                ToolTip="Next comment"
+                                Click="OnNextCommentClick" />
+                    </StackPanel>
+                </Grid>
 
                 <!-- Author & Peek Toggle -->
                 <Grid Margin="0,0,0,5">

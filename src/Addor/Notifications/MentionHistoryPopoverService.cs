@@ -67,6 +67,7 @@ public sealed class MentionHistoryPopoverService : IMentionHistoryPopoverService
     private readonly ILogger<MentionHistoryPopoverService>? _logger;
     private readonly INotificationTriageService? _triageService;
     private readonly IClaudeRetargetDialogService? _retargetDialogService;
+    private readonly INotificationWorkspaceService? _workspaceService;
 
     private IMentionHistoryWindowHandle? _activeWindow;
     private MentionHistoryViewModel? _activeViewModel;
@@ -82,13 +83,19 @@ public sealed class MentionHistoryPopoverService : IMentionHistoryPopoverService
         Func<PopoverBounds>? workAreaProvider = null,
         ILogger<MentionHistoryPopoverService>? logger = null,
         INotificationTriageService? triageService = null,
-        IClaudeRetargetDialogService? retargetDialogService = null)
+        IClaudeRetargetDialogService? retargetDialogService = null,
+        INotificationWorkspaceService? workspaceService = null)
     {
         _notificationService = notificationService ?? throw new ArgumentNullException(nameof(notificationService));
         _uiDispatcher = uiDispatcher ?? throw new ArgumentNullException(nameof(uiDispatcher));
         _timeProvider = timeProvider ?? TimeProvider.System;
         _retargetDialogService = retargetDialogService;
-        _windowFactory = windowFactory ?? (viewModel => new WpfMentionHistoryWindowHandle(new MentionHistoryWindow(viewModel, _retargetDialogService)));
+        _workspaceService = workspaceService;
+        _windowFactory = windowFactory ?? (viewModel => new WpfMentionHistoryWindowHandle(
+            new MentionHistoryWindow(
+                viewModel,
+                _retargetDialogService,
+                _workspaceService is null ? null : filter => _workspaceService.ShowOrActivate(filter))));
         _workAreaProvider = workAreaProvider ?? GetPrimaryWorkAreaBounds;
         _logger = logger;
         _triageService = triageService;

@@ -1,19 +1,50 @@
+using Addor.Core.Configuration;
 using Addor.Core.Notifications;
 
 namespace Addor.Core.Triage;
 
 /// <summary>
-/// Configuration settings for querying an OpenAI-compatible notification triage endpoint.
+/// Configuration settings for querying an AI notification triage endpoint.
 /// </summary>
 public sealed record TriageEndpointSettings(
     string EndpointUrl,
     string ModelName,
     TimeSpan Timeout,
-    NotificationTriageCategory FallbackCategory = NotificationTriageCategory.H00man)
+    NotificationTriageCategory FallbackCategory = NotificationTriageCategory.H00man,
+    TriageProvider Provider = TriageProvider.Local,
+    string? ApiKey = null,
+    string? CliCommand = null,
+    string? CliArguments = null,
+    TriageCliOutputMode CliOutputMode = TriageCliOutputMode.Stdout,
+    string? CliOutputDirectory = null,
+    string? CliWorkingDirectory = null)
 {
     public TriageEndpointSettings()
         : this(string.Empty, string.Empty, TimeSpan.FromSeconds(15))
     {
+    }
+
+    public static TriageEndpointSettings FromConfig(AppConfig config)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+
+        var clampedTimeoutSeconds = Math.Clamp(
+            config.TriageTimeoutSeconds,
+            AppConfig.MinTriageTimeoutSeconds,
+            AppConfig.MaxTriageTimeoutSeconds);
+
+        return new TriageEndpointSettings(
+            config.TriageEndpointUrl,
+            config.TriageModelName,
+            TimeSpan.FromSeconds(clampedTimeoutSeconds),
+            config.TriageFallbackCategory,
+            config.TriageProvider,
+            config.TriageApiKey,
+            config.TriageCliCommand,
+            config.TriageCliArguments,
+            config.TriageCliOutputMode,
+            config.TriageCliOutputDirectory,
+            config.TriageCliWorkingDirectory);
     }
 }
 
@@ -26,11 +57,12 @@ public sealed record TriageConnectionTestResult(
     TimeSpan? Latency = null);
 
 /// <summary>
-/// Combined AI triage classification and extracted participant/team tags for a notification.
+/// Combined AI triage classification, priority, and extracted participant/team tags for a notification.
 /// </summary>
 public sealed record NotificationTriageResult(
     NotificationTriageCategory Category,
-    IReadOnlyList<string> Tags);
+    IReadOnlyList<string> Tags,
+    NotificationPriority Priority = NotificationPriority.Unknown);
 
 /// <summary>
 /// Classifies incoming Azure DevOps notifications as AI-handleable or human-required.

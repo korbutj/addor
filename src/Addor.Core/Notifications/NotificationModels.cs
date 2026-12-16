@@ -26,6 +26,18 @@ public enum NotificationTriageCategory
 }
 
 /// <summary>
+/// Assigns an AI-triaged priority level (P0-P3) to a notification.
+/// </summary>
+public enum NotificationPriority
+{
+    Unknown,
+    P0,
+    P1,
+    P2,
+    P3
+}
+
+/// <summary>
 /// Normalized notification payload produced by polling services before read/snooze state is attached.
 /// </summary>
 public sealed record MentionNotification
@@ -35,6 +47,10 @@ public sealed record MentionNotification
     public required NotificationSourceKind SourceKind { get; init; }
 
     public NotificationTriageCategory TriageCategory { get; init; } = NotificationTriageCategory.Unknown;
+
+    public NotificationPriority Priority { get; init; } = NotificationPriority.Unknown;
+
+    public bool IsMinorFix => Priority is NotificationPriority.P2 or NotificationPriority.P3;
 
     public IReadOnlyList<string> Tags { get; init; } = [];
 

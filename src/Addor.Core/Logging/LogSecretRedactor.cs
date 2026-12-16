@@ -20,12 +20,14 @@ public static partial class LogSecretRedactor
         }
 
         var redacted = AuthorizationHeaderRegex().Replace(value, "${prefix}" + RedactedPlaceholder);
+        redacted = ApiKeyHeaderRegex().Replace(redacted, "${prefix}" + RedactedPlaceholder);
         redacted = JsonAuthorizationHeaderRegex().Replace(redacted, "${prefix}" + RedactedPlaceholder + "${suffix}");
         redacted = EscapedJsonAuthorizationHeaderRegex().Replace(redacted, "${prefix}" + RedactedPlaceholder + "${suffix}");
         redacted = JsonSecretFieldRegex().Replace(redacted, "${prefix}" + RedactedPlaceholder + "${suffix}");
         redacted = EscapedJsonSecretFieldRegex().Replace(redacted, "${prefix}" + RedactedPlaceholder + "${suffix}");
         redacted = BearerTokenRegex().Replace(redacted, "${prefix}" + RedactedPlaceholder);
         redacted = QueryOrKeyValueTokenRegex().Replace(redacted, "${prefix}" + RedactedPlaceholder);
+        redacted = ProviderApiKeyRegex().Replace(redacted, RedactedPlaceholder);
         redacted = JwtRegex().Replace(redacted, RedactedPlaceholder);
 
         return redacted;
@@ -50,13 +52,19 @@ public static partial class LogSecretRedactor
     private static partial Regex EscapedJsonAuthorizationHeaderRegex();
 
     [GeneratedRegex(
-        @"(?<prefix>""(?:access_?token|refresh_?token|id_?token|client_secret)""\s*:\s*"")[^""\r\n]*(?<suffix>"")",
+        @"(?<prefix>\b(?:x-api-key|api-key)[ \t]*:[ \t]*)(?:""[^""\r\n]*""|[^\s,;""'\]\)}>]+)",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
+        matchTimeoutMilliseconds: 1000)]
+    private static partial Regex ApiKeyHeaderRegex();
+
+    [GeneratedRegex(
+        @"(?<prefix>""(?:access_?token|refresh_?token|id_?token|client_secret|api_?key|triageApiKey|x-api-key)""\s*:\s*"")[^""\r\n]*(?<suffix>"")",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
         matchTimeoutMilliseconds: 1000)]
     private static partial Regex JsonSecretFieldRegex();
 
     [GeneratedRegex(
-        @"(?<prefix>\\""(?:access_?token|refresh_?token|id_?token|client_secret)\\""\s*:\s*\\"")[^""\\\r\n]*(?<suffix>\\"")",
+        @"(?<prefix>\\""(?:access_?token|refresh_?token|id_?token|client_secret|api_?key|triageApiKey|x-api-key)\\""\s*:\s*\\"")[^""\\\r\n]*(?<suffix>\\"")",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
         matchTimeoutMilliseconds: 1000)]
     private static partial Regex EscapedJsonSecretFieldRegex();
@@ -72,6 +80,12 @@ public static partial class LogSecretRedactor
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
         matchTimeoutMilliseconds: 1000)]
     private static partial Regex QueryOrKeyValueTokenRegex();
+
+    [GeneratedRegex(
+        @"(?<![A-Za-z0-9_-])sk-(?:ant-|proj-)?[A-Za-z0-9_-]{16,}(?![A-Za-z0-9_-])",
+        RegexOptions.CultureInvariant,
+        matchTimeoutMilliseconds: 1000)]
+    private static partial Regex ProviderApiKeyRegex();
 
     [GeneratedRegex(
         @"(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+=*(?![A-Za-z0-9_-])",

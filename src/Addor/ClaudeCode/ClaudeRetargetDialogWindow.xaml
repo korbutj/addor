@@ -4,11 +4,11 @@
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         mc:Ignorable="d"
-        Title="Re-target Notification to Claude Code"
+        Title="{Binding DialogTitle}"
         Width="680"
-        Height="580"
+        Height="630"
         MinWidth="520"
-        MinHeight="460"
+        MinHeight="500"
         WindowStartupLocation="CenterScreen"
         ResizeMode="CanResize"
         Background="{DynamicResource WindowBackgroundBrush}"
@@ -86,6 +86,18 @@
                                    FontWeight="SemiBold"
                                    Foreground="{DynamicResource SourceBadgeDefaultTextBrush}" />
                     </Border>
+                    <Border x:Name="BatchBadge"
+                            Background="{DynamicResource AccentBrush}"
+                            CornerRadius="4"
+                            Padding="6,2"
+                            Margin="0,0,8,0"
+                            Visibility="{Binding IsBatch, Converter={StaticResource BoolToVisibilityConverter}}">
+                        <TextBlock x:Name="BatchBadgeTextBlock"
+                                   Text="{Binding BatchBadgeText}"
+                                   FontSize="11"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource InverseTextBrush}" />
+                    </Border>
                     <TextBlock Text="{Binding ItemReference}"
                                FontSize="12"
                                FontWeight="SemiBold"
@@ -111,6 +123,7 @@
         <!-- Main Body -->
         <Grid Grid.Row="1" Margin="20,14">
             <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
@@ -190,15 +203,70 @@
                 </Grid>
             </StackPanel>
 
+            <!-- Target Agent & Model -->
+            <Grid Grid.Row="3" Margin="0,0,0,12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="190" />
+                    <ColumnDefinition Width="12" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Grid.Column="0">
+                    <TextBlock Style="{StaticResource SectionLabelStyle}"
+                               Text="Coding Agent" />
+                    <ComboBox x:Name="AgentComboBox"
+                              ItemsSource="{Binding AvailableAgents}"
+                              DisplayMemberPath="DisplayName"
+                              SelectedValuePath="Agent"
+                              SelectedValue="{Binding SelectedAgent}" />
+                </StackPanel>
+
+                <StackPanel Grid.Column="2">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0"
+                                   Style="{StaticResource SectionLabelStyle}"
+                                   Text="Model (blank = CLI default)" />
+                        <TextBlock Grid.Column="1"
+                                   Text="{Binding SuggestedModelLevelText}"
+                                   FontSize="11"
+                                   Foreground="{DynamicResource AccentTextBrush}"
+                                   VerticalAlignment="Center"
+                                   Margin="8,0,0,4">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Visibility" Value="Visible" />
+                                    <Style.Triggers>
+                                        <Trigger Property="Text" Value="">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                        </Trigger>
+                                        <Trigger Property="Text" Value="{x:Null}">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                        </Trigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    </Grid>
+                    <ComboBox x:Name="ModelComboBox"
+                              IsEditable="True"
+                              ItemsSource="{Binding AvailableModels}"
+                              Text="{Binding SelectedModel, UpdateSourceTrigger=PropertyChanged}" />
+                </StackPanel>
+            </Grid>
+
             <!-- Editable Starter Prompt -->
-            <Grid Grid.Row="3" Margin="0,0,0,8">
+            <Grid Grid.Row="4" Margin="0,0,0,8">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
                 <TextBlock Grid.Row="0"
                            Style="{StaticResource SectionLabelStyle}"
-                           Text="Starter Prompt for Claude Code (editable)" />
+                           Text="Starter Prompt (editable)" />
                 <TextBox Grid.Row="1"
                          x:Name="PromptTextBox"
                          Background="{DynamicResource InputBackgroundBrush}"
@@ -214,7 +282,7 @@
             </Grid>
 
             <!-- Inline Error -->
-            <TextBlock Grid.Row="4"
+            <TextBlock Grid.Row="5"
                        Text="{Binding ErrorMessage}"
                        Foreground="{DynamicResource ErrorTextBrush}"
                        FontSize="12"
@@ -250,7 +318,7 @@
                         Margin="0,0,10,0"
                         Click="OnCancelClick" />
                 <Button x:Name="LaunchButton"
-                        Content="Launch Claude Code"
+                        Content="{Binding LaunchButtonText}"
                         Style="{StaticResource PrimaryButtonStyle}"
                         MinWidth="148"
                         IsEnabled="{Binding CanLaunch}"

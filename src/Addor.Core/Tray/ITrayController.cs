@@ -21,6 +21,8 @@ public interface ITrayController : IDisposable
 
     event EventHandler? RecentMentionsRequested;
 
+    event EventHandler? NotificationWorkspaceRequested { add { } remove { } }
+
     event EventHandler? SettingsRequested;
 
     event EventHandler? RunAzLoginRequested;

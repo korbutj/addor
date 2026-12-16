@@ -106,6 +106,47 @@
             </Setter>
         </Style>
 
+        <Style TargetType="PasswordBox">
+            <Setter Property="Padding" Value="8,6" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
+            <Setter Property="CaretBrush" Value="{DynamicResource PrimaryTextBrush}" />
+            <Setter Property="SelectionBrush" Value="{DynamicResource AccentBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource InputBorderBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Background" Value="{DynamicResource InputBackgroundBrush}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="PasswordBox">
+                        <Border x:Name="Border"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="4"
+                                SnapsToDevicePixels="True">
+                            <ScrollViewer x:Name="PART_ContentHost"
+                                          Focusable="False"
+                                          HorizontalScrollBarVisibility="{TemplateBinding ScrollViewer.HorizontalScrollBarVisibility}"
+                                          VerticalScrollBarVisibility="{TemplateBinding ScrollViewer.VerticalScrollBarVisibility}" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Border" Property="BorderBrush" Value="{DynamicResource ControlHoverBorderBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Border" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Border" Property="Background" Value="{DynamicResource InputDisabledBackgroundBrush}" />
+                                <Setter Property="Foreground" Value="{DynamicResource DisabledTextBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <Style x:Key="ThemedComboBoxItemStyle" TargetType="ComboBoxItem">
             <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
             <Setter Property="Background" Value="Transparent" />
@@ -205,6 +246,29 @@
                                               ContentStringFormat="{TemplateBinding SelectionBoxItemStringFormat}"
                                               TextElement.Foreground="{TemplateBinding Foreground}" />
 
+                            <TextBox x:Name="PART_EditableTextBox"
+                                     Visibility="Collapsed"
+                                     Margin="8,5,28,5"
+                                     Padding="0"
+                                     BorderThickness="0"
+                                     Background="Transparent"
+                                     Foreground="{TemplateBinding Foreground}"
+                                     CaretBrush="{TemplateBinding Foreground}"
+                                     FontSize="{TemplateBinding FontSize}"
+                                     VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                                     HorizontalAlignment="Stretch"
+                                     Focusable="True"
+                                     IsReadOnly="{TemplateBinding IsReadOnly}">
+                                <TextBox.Template>
+                                    <ControlTemplate TargetType="TextBox">
+                                        <ScrollViewer x:Name="PART_ContentHost"
+                                                      Focusable="False"
+                                                      HorizontalScrollBarVisibility="Hidden"
+                                                      VerticalScrollBarVisibility="Hidden" />
+                                    </ControlTemplate>
+                                </TextBox.Template>
+                            </TextBox>
+
                             <Popup x:Name="PART_Popup"
                                    AllowsTransparency="True"
                                    Focusable="False"
@@ -233,6 +297,11 @@
                             </Popup>
                         </Grid>
                         <ControlTemplate.Triggers>
+                            <Trigger Property="IsEditable" Value="True">
+                                <Setter Property="IsTabStop" Value="False" />
+                                <Setter TargetName="ContentSite" Property="Visibility" Value="Collapsed" />
+                                <Setter TargetName="PART_EditableTextBox" Property="Visibility" Value="Visible" />
+                            </Trigger>
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter Property="BorderBrush" Value="{DynamicResource ControlHoverBorderBrush}" />
                             </Trigger>
@@ -762,30 +831,167 @@
                             </StackPanel>
                         </StackPanel>
 
-                        <!-- Category 4: Local AI Triage -->
+                        <!-- Category 4: AI Triage -->
                         <StackPanel x:Name="LocalAiTriageSectionPanel"
                                     Visibility="{Binding IsLocalAiTriageSectionSelected, Converter={StaticResource BoolToVisibilityConverter}}">
                             <CheckBox x:Name="TriageEnabledCheckBox"
-                                      Content="Enable local AI vs. H00man notification triage"
+                                      Content="Enable AI vs. H00man notification triage"
                                       IsChecked="{Binding TriageEnabled}"
                                       Margin="0,0,0,14" />
 
                             <StackPanel Margin="0,0,0,12">
                                 <TextBlock Style="{StaticResource SectionLabelStyle}"
-                                           Text="Triage Endpoint URL" />
-                                <TextBox x:Name="TriageEndpointUrlTextBox"
-                                         Text="{Binding TriageEndpointUrl, UpdateSourceTrigger=PropertyChanged}" />
+                                           Text="AI Provider" />
+                                <ComboBox x:Name="TriageProviderComboBox"
+                                          ItemsSource="{Binding TriageProviders}"
+                                          DisplayMemberPath="DisplayName"
+                                          SelectedValuePath="Provider"
+                                          SelectedValue="{Binding TriageProvider}" />
                                 <TextBlock Style="{StaticResource HelperHintStyle}"
-                                           Text="OpenAI-compatible base URL (for example, http://localhost:11434/v1 for Ollama, LM Studio, or llama.cpp)." />
+                                           Text="Swap between local HTTP servers, cloud APIs, or local CLI processes (Claude CLI, Codex CLI, or a custom command). Used for both notification triage and repo + prompt suggestions." />
                                 <TextBlock Style="{StaticResource InlineErrorTextStyle}"
-                                           Text="{Binding TriageEndpointUrlError}" />
+                                           Text="{Binding TriageProviderError}" />
+                            </StackPanel>
+
+                            <!-- HTTP Provider Fields (Local AI, OpenAI API, Anthropic API) -->
+                            <StackPanel Visibility="{Binding IsHttpTriageProvider, Converter={StaticResource BoolToVisibilityConverter}}">
+                                <StackPanel Margin="0,0,0,12">
+                                    <TextBlock Style="{StaticResource SectionLabelStyle}"
+                                               Text="Triage Endpoint URL" />
+                                    <TextBox x:Name="TriageEndpointUrlTextBox"
+                                             Text="{Binding TriageEndpointUrl, UpdateSourceTrigger=PropertyChanged}" />
+                                    <TextBlock Style="{StaticResource HelperHintStyle}"
+                                               Text="{Binding TriageEndpointUrlHint}" />
+                                    <TextBlock Style="{StaticResource InlineErrorTextStyle}"
+                                               Text="{Binding TriageEndpointUrlError}" />
+                                </StackPanel>
+
+                                <StackPanel Margin="0,0,0,12">
+                                    <TextBlock Style="{StaticResource SectionLabelStyle}"
+                                               Text="{Binding TriageApiKeyLabel}" />
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <PasswordBox x:Name="TriageApiKeyPasswordBox"
+                                                     Grid.Column="0"
+                                                     PasswordChanged="OnTriageApiKeyPasswordChanged" />
+                                        <TextBox x:Name="TriageApiKeyTextBox"
+                                                 Grid.Column="0"
+                                                 Visibility="Collapsed"
+                                                 Text="{Binding TriageApiKey, UpdateSourceTrigger=PropertyChanged}" />
+                                        <CheckBox x:Name="ShowTriageApiKeyCheckBox"
+                                                  Grid.Column="1"
+                                                  Content="Show"
+                                                  Margin="10,0,0,0"
+                                                  VerticalAlignment="Center"
+                                                  Checked="OnShowTriageApiKeyChanged"
+                                                  Unchecked="OnShowTriageApiKeyChanged" />
+                                    </Grid>
+                                    <TextBlock Style="{StaticResource HelperHintStyle}"
+                                               Text="{Binding TriageApiKeyHint}" />
+                                    <TextBlock Style="{StaticResource InlineErrorTextStyle}"
+                                               Text="{Binding TriageApiKeyError}" />
+                                </StackPanel>
+                            </StackPanel>
+
+                            <!-- CLI Provider Fields (Claude CLI, Codex CLI, Custom CLI) -->
+                            <StackPanel Visibility="{Binding IsCliTriageProvider, Converter={StaticResource BoolToVisibilityConverter}}">
+                                <StackPanel Margin="0,0,0,12">
+                                    <TextBlock Style="{StaticResource SectionLabelStyle}"
+                                               Text="CLI Command" />
+                                    <TextBox x:Name="TriageCliCommandTextBox"
+                                             Text="{Binding TriageCliCommand, UpdateSourceTrigger=PropertyChanged}" />
+                                    <TextBlock Style="{StaticResource HelperHintStyle}"
+                                               Text="{Binding TriageCliCommandHint}" />
+                                    <TextBlock Style="{StaticResource InlineErrorTextStyle}"
+                                               Text="{Binding TriageCliCommandError}" />
+                                </StackPanel>
+
+                                <StackPanel Margin="0,0,0,12">
+                                    <TextBlock Style="{StaticResource SectionLabelStyle}"
+                                               Text="CLI Arguments" />
+                                    <TextBox x:Name="TriageCliArgumentsTextBox"
+                                             Text="{Binding TriageCliArguments, UpdateSourceTrigger=PropertyChanged}" />
+                                    <TextBlock Style="{StaticResource HelperHintStyle}"
+                                               Text="{Binding TriageCliArgumentsHint}" />
+                                </StackPanel>
+
+                                <StackPanel Margin="0,0,0,12">
+                                    <TextBlock Style="{StaticResource SectionLabelStyle}"
+                                               Text="Starting Directory (optional)" />
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBox x:Name="TriageCliWorkingDirectoryTextBox"
+                                                 Grid.Column="0"
+                                                 Text="{Binding TriageCliWorkingDirectory, UpdateSourceTrigger=PropertyChanged}" />
+                                        <Button x:Name="BrowseTriageCliWorkingDirectoryButton"
+                                                Grid.Column="1"
+                                                Content="Browse..."
+                                                Margin="8,0,0,0"
+                                                Padding="10,4"
+                                                Click="OnBrowseTriageCliWorkingDirectoryClick" />
+                                    </Grid>
+                                    <TextBlock Style="{StaticResource HelperHintStyle}"
+                                               Text="Optional folder where the CLI agent starts (leave blank to use the default working directory)." />
+                                    <TextBlock Style="{StaticResource InlineErrorTextStyle}"
+                                               Text="{Binding TriageCliWorkingDirectoryError}" />
+                                </StackPanel>
+
+                                <StackPanel Margin="0,0,0,12">
+                                    <TextBlock Style="{StaticResource SectionLabelStyle}"
+                                               Text="CLI Response Mode" />
+                                    <ComboBox x:Name="TriageCliOutputModeComboBox"
+                                              ItemsSource="{Binding TriageCliOutputModes}"
+                                              DisplayMemberPath="DisplayName"
+                                              SelectedValuePath="Mode"
+                                              SelectedValue="{Binding TriageCliOutputMode}" />
+                                    <TextBlock Style="{StaticResource HelperHintStyle}"
+                                               Text="Read the response straight from process stdout, or save/read it via a .md file." />
+                                    <TextBlock Style="{StaticResource InlineErrorTextStyle}"
+                                               Text="{Binding TriageCliOutputModeError}" />
+                                </StackPanel>
+
+                                <StackPanel Margin="0,0,0,12"
+                                            Visibility="{Binding IsCliMarkdownOutputMode, Converter={StaticResource BoolToVisibilityConverter}}">
+                                    <TextBlock Style="{StaticResource SectionLabelStyle}"
+                                               Text="Markdown Output Folder (optional)" />
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBox x:Name="TriageCliOutputDirectoryTextBox"
+                                                 Grid.Column="0"
+                                                 Text="{Binding TriageCliOutputDirectory, UpdateSourceTrigger=PropertyChanged}" />
+                                        <Button x:Name="BrowseTriageCliOutputDirectoryButton"
+                                                Grid.Column="1"
+                                                Content="Browse..."
+                                                Margin="8,0,0,0"
+                                                Padding="10,4"
+                                                Click="OnBrowseTriageCliOutputDirectoryClick" />
+                                    </Grid>
+                                    <TextBlock Style="{StaticResource HelperHintStyle}"
+                                               Text="Leave blank to use a temporary .md file (cleaned up automatically), or choose a folder to keep each triage .md response." />
+                                    <TextBlock Style="{StaticResource InlineErrorTextStyle}"
+                                               Text="{Binding TriageCliOutputDirectoryError}" />
+                                </StackPanel>
                             </StackPanel>
 
                             <StackPanel Margin="0,0,0,12">
                                 <TextBlock Style="{StaticResource SectionLabelStyle}"
                                            Text="Model Name" />
-                                <TextBox x:Name="TriageModelNameTextBox"
-                                         Text="{Binding TriageModelName, UpdateSourceTrigger=PropertyChanged}" />
+                                <ComboBox x:Name="TriageModelNameComboBox"
+                                          IsEditable="True"
+                                          IsTextSearchEnabled="False"
+                                          ItemsSource="{Binding TriageModelOptions}"
+                                          Text="{Binding TriageModelName, UpdateSourceTrigger=PropertyChanged}" />
+                                <TextBlock Style="{StaticResource HelperHintStyle}"
+                                           Text="{Binding TriageModelNameHint}" />
                                 <TextBlock Style="{StaticResource InlineErrorTextStyle}"
                                            Text="{Binding TriageModelNameError}" />
                             </StackPanel>
@@ -856,12 +1062,12 @@
                             </TextBlock>
                         </StackPanel>
 
-                        <!-- Category 5: Repositories & Claude Code -->
+                        <!-- Category 5: Repositories & Coding Agents -->
                         <StackPanel x:Name="RepositoriesAndClaudeCodeSectionPanel"
                                     Visibility="{Binding IsRepositoriesAndClaudeCodeSectionSelected, Converter={StaticResource BoolToVisibilityConverter}}">
                             <TextBlock Style="{StaticResource HelperHintStyle}"
                                        Margin="0,0,0,14"
-                                       Text="Map repository names to local folders and describe what each repo contains so local Qwen can suggest the right target repository and starter prompt for Claude Code." />
+                                       Text="Map repository names to local folders and describe what each repo contains so AI Triage can suggest the right target repository, model level, and starter prompt." />
 
                             <StackPanel Margin="0,0,0,12">
                                 <TextBlock Style="{StaticResource SectionLabelStyle}"
@@ -875,7 +1081,19 @@
                                            Text="{Binding ClaudeTerminalPreferenceError}" />
                             </StackPanel>
 
-                            <StackPanel Margin="0,0,0,16">
+                            <StackPanel Margin="0,0,0,12">
+                                <TextBlock Style="{StaticResource SectionLabelStyle}"
+                                           Text="Default Re-target Agent" />
+                                <ComboBox x:Name="DefaultRetargetAgentComboBox"
+                                          ItemsSource="{Binding AvailableRetargetAgents}"
+                                          DisplayMemberPath="DisplayName"
+                                          SelectedValuePath="Agent"
+                                          SelectedValue="{Binding DefaultRetargetAgent}" />
+                                <TextBlock Style="{StaticResource InlineErrorTextStyle}"
+                                           Text="{Binding DefaultRetargetAgentError}" />
+                            </StackPanel>
+
+                            <StackPanel Margin="0,0,0,12">
                                 <TextBlock Style="{StaticResource SectionLabelStyle}"
                                            Text="Claude CLI Command" />
                                 <TextBox x:Name="ClaudeCliCommandTextBox"
@@ -884,6 +1102,17 @@
                                            Text="Executable name or full path (default: claude)." />
                                 <TextBlock Style="{StaticResource InlineErrorTextStyle}"
                                            Text="{Binding ClaudeCliCommandError}" />
+                            </StackPanel>
+
+                            <StackPanel Margin="0,0,0,16">
+                                <TextBlock Style="{StaticResource SectionLabelStyle}"
+                                           Text="Codex CLI Command" />
+                                <TextBox x:Name="CodexCliCommandTextBox"
+                                         Text="{Binding CodexCliCommand, UpdateSourceTrigger=PropertyChanged}" />
+                                <TextBlock Style="{StaticResource HelperHintStyle}"
+                                           Text="Executable name or full path (default: codex)." />
+                                <TextBlock Style="{StaticResource InlineErrorTextStyle}"
+                                           Text="{Binding CodexCliCommandError}" />
                             </StackPanel>
 
                             <Grid Margin="0,0,0,10">

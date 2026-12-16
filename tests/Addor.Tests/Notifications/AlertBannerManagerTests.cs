@@ -860,6 +860,300 @@ public sealed class AlertBannerManagerTests
         AssertBoundsWithinWorkArea(handles, compactWorkArea);
     }
 
+    [Fact]
+    public void ShowMentions_SamePullRequestMixedKindsInBatch_ProducesSingleGroupedPill()
+    {
+        var timeProvider = new FakeTimeProvider(new DateTimeOffset(2026, 12, 10, 12, 0, 0, TimeSpan.Zero));
+        using var service = CreateNotificationService(timeProvider, out _);
+        var handles = new List<FakeBannerWindowHandle>();
+
+        using var manager = new AlertBannerManager(
+            service,
+            timeProvider,
+            new InlineUiThreadDispatcher(),
+            vm =>
+            {
+                var handle = new FakeBannerWindowHandle(vm);
+                handles.Add(handle);
+                return handle;
+            },
+            () => new BannerRect(0, 0, 1920, 1040));
+
+        var added = service.AddMentions([
+            CreateNotification("pr:10:c1", 10, timeProvider.GetUtcNow(), NotificationSourceKind.PullRequest, "First comment"),
+            CreateNotification("pr:10:rev", 10, timeProvider.GetUtcNow().AddMinutes(-1), NotificationSourceKind.PullRequestReviewer, "Assigned as required reviewer"),
+            CreateNotification("pr:10:owned", 10, timeProvider.GetUtcNow().AddMinutes(-2), NotificationSourceKind.OwnedPullRequestComment, "Reply on owned PR"),
+            CreateNotification("pr:20:c1", 20, timeProvider.GetUtcNow().AddMinutes(-3), NotificationSourceKind.PullRequest, "Different PR"),
+            CreateNotification("wi:10:c1", 10, timeProvider.GetUtcNow().AddMinutes(-4), NotificationSourceKind.WorkItem, "Work item same id")
+        ]);
+
+        manager.ShowMentions(added);
+
+        Assert.Equal(3, manager.VisibleCount);
+        Assert.Equal(0, manager.QueuedCount);
+        Assert.Equal(3, handles.Count);
+
+        var groupedHandle = handles[0];
+        Assert.True(groupedHandle.ViewModel.IsGrouped);
+        Assert.Equal(3, groupedHandle.ViewModel.TotalCommentCount);
+        Assert.Equal("1 / 3", groupedHandle.ViewModel.PositionLabel);
+        Assert.Equal(["pr:10:c1", "pr:10:rev", "pr:10:owned"], groupedHandle.ViewModel.Mentions.Select(m => m.Id));
+
+        Assert.False(handles[1].ViewModel.IsGrouped);
+        Assert.Equal("pr:20:c1", handles[1].ViewModel.Id);
+        Assert.False(handles[2].ViewModel.IsGrouped);
+        Assert.Equal("wi:10:c1", handles[2].ViewModel.Id);
+    }
+
+    [Fact]
+    public void ShowMentions_SubsequentNotificationsForVisibleOrQueuedPr_MergeIntoExistingPill()
+    {
+        var timeProvider = new FakeTimeProvider(new DateTimeOffset(2026, 12, 10, 12, 0, 0, TimeSpan.Zero));
+        using var service = CreateNotificationService(timeProvider, out _);
+        var handles = new List<FakeBannerWindowHandle>();
+
+        using var manager = new AlertBannerManager(
+            service,
+            timeProvider,
+            new InlineUiThreadDispatcher(),
+            vm =>
+            {
+                var handle = new FakeBannerWindowHandle(vm);
+                handles.Add(handle);
+                return handle;
+            },
+            () => new BannerRect(0, 0, 1920, 1040));
+
+        var initial = service.AddMentions([
+            CreateNotification("pr:1:c1", 1, timeProvider.GetUtcNow(), NotificationSourceKind.PullRequest, "PR 1 first"),
+            CreateNotification("wi:2:c1", 2, timeProvider.GetUtcNow().AddSeconds(-1), NotificationSourceKind.WorkItem, "WI 2"),
+            CreateNotification("wi:3:c1", 3, timeProvider.GetUtcNow().AddSeconds(-2), NotificationSourceKind.WorkItem, "WI 3"),
+            CreateNotification("pr:4:c1", 4, timeProvider.GetUtcNow().AddSeconds(-3), NotificationSourceKind.PullRequest, "PR 4 queued first")
+        ]);
+
+        manager.ShowMentions(initial);
+        Assert.Equal(3, manager.VisibleCount);
+        Assert.Equal(1, manager.QueuedCount);
+
+        // Subsequent arrivals for visible PR #1 and queued PR #4
+        var followUp = service.AddMentions([
+            CreateNotification("pr:1:c2", 1, timeProvider.GetUtcNow().AddSeconds(10), NotificationSourceKind.OwnedPullRequestComment, "PR 1 second"),
+            CreateNotification("pr:4:c2", 4, timeProvider.GetUtcNow().AddSeconds(11), NotificationSourceKind.PullRequestReviewer, "PR 4 queued second")
+        ]);
+
+        manager.ShowMentions(followUp);
+
+        Assert.Equal(3, manager.VisibleCount);
+        Assert.Equal(1, manager.QueuedCount); // PR #4 stayed a single queued pill
+        Assert.Equal(3, handles.Count);
+
+        Assert.True(handles[0].ViewModel.IsGrouped);
+        Assert.Equal(2, handles[0].ViewModel.TotalCommentCount);
+        Assert.Equal(["pr:1:c1", "pr:1:c2"], handles[0].ViewModel.Mentions.Select(m => m.Id));
+
+        // Dismiss a visible work item -> queued PR #4 promotes as a single grouped pill with 2 comments
+        handles[1].ViewModel.Dismiss();
+        Assert.Equal(3, manager.VisibleCount);
+        Assert.Equal(0, manager.QueuedCount);
+        Assert.Equal(4, handles.Count);
+        Assert.True(handles[3].ViewModel.IsGrouped);
+        Assert.Equal(["pr:4:c1", "pr:4:c2"], handles[3].ViewModel.Mentions.Select(m => m.Id));
+    }
+
+    [Fact]
+    public void ShowMentions_SameWorkItemAndAssignment_ProduceSingleGroupedPillAndMergeLiveUpdates()
+    {
+        var timeProvider = new FakeTimeProvider(new DateTimeOffset(2026, 12, 10, 12, 0, 0, TimeSpan.Zero));
+        using var service = CreateNotificationService(timeProvider, out _);
+        var handles = new List<FakeBannerWindowHandle>();
+
+        using var manager = new AlertBannerManager(
+            service,
+            timeProvider,
+            new InlineUiThreadDispatcher(),
+            vm =>
+            {
+                var handle = new FakeBannerWindowHandle(vm);
+                handles.Add(handle);
+                return handle;
+            },
+            () => new BannerRect(0, 0, 1920, 1040));
+
+        var initial = service.AddMentions([
+            CreateNotification("wi:10:c1", 10, timeProvider.GetUtcNow(), NotificationSourceKind.WorkItem, "WI 10 comment 1"),
+            CreateNotification("wia:10", 10, timeProvider.GetUtcNow().AddSeconds(-1), NotificationSourceKind.WorkItemAssignment, "WI 10 assigned"),
+            CreateNotification("pr:10:c1", 10, timeProvider.GetUtcNow().AddSeconds(-2), NotificationSourceKind.PullRequest, "PR 10 comment 1")
+        ]);
+
+        manager.ShowMentions(initial);
+
+        Assert.Equal(2, manager.VisibleCount);
+        Assert.Equal(2, handles.Count);
+
+        var wiGroup = handles[0].ViewModel;
+        Assert.True(wiGroup.IsGrouped);
+        Assert.Equal(["wi:10:c1", "wia:10"], wiGroup.Mentions.Select(m => m.Id));
+
+        var prBanner = handles[1].ViewModel;
+        Assert.False(prBanner.IsGrouped);
+        Assert.Equal("pr:10:c1", prBanner.Id);
+
+        // Live follow-up comment for Work Item 10 merges into the existing visible pill
+        var followUp = service.AddMentions([
+            CreateNotification("wi:10:c2", 10, timeProvider.GetUtcNow().AddSeconds(10), NotificationSourceKind.WorkItem, "WI 10 comment 2")
+        ]);
+        manager.ShowMentions(followUp);
+
+        Assert.Equal(2, manager.VisibleCount);
+        Assert.Equal(2, handles.Count);
+        Assert.Equal(["wi:10:c1", "wia:10", "wi:10:c2"], wiGroup.Mentions.Select(m => m.Id));
+    }
+
+    [Fact]
+    public void GroupedBanner_OpenAction_OpensSelectedCommentAndClosesPillOnlyWhenEmpty()
+    {
+        var timeProvider = new FakeTimeProvider(new DateTimeOffset(2026, 12, 10, 12, 0, 0, TimeSpan.Zero));
+        using var service = CreateNotificationService(timeProvider, out var browserLauncher);
+        var handles = new List<FakeBannerWindowHandle>();
+
+        using var manager = new AlertBannerManager(
+            service,
+            timeProvider,
+            new InlineUiThreadDispatcher(),
+            vm =>
+            {
+                var handle = new FakeBannerWindowHandle(vm);
+                handles.Add(handle);
+                return handle;
+            },
+            () => new BannerRect(0, 0, 1920, 1040));
+
+        var n1 = CreateNotification("pr:55:c1", 55, timeProvider.GetUtcNow(), NotificationSourceKind.PullRequest) with
+        {
+            DeepLinkUrl = "https://dev.azure.com/org/proj/_git/repo/pullrequest/55?comment=1"
+        };
+        var n2 = CreateNotification("pr:55:c2", 55, timeProvider.GetUtcNow().AddMinutes(-1), NotificationSourceKind.OwnedPullRequestComment) with
+        {
+            DeepLinkUrl = "https://dev.azure.com/org/proj/_git/repo/pullrequest/55?comment=2"
+        };
+
+        var added = service.AddMentions([n1, n2]);
+        manager.ShowMentions(added);
+
+        var handle = Assert.Single(handles);
+        handle.ViewModel.NextComment();
+        handle.ViewModel.Open();
+
+        Assert.Single(browserLauncher.OpenedUrls);
+        Assert.Equal("https://dev.azure.com/org/proj/_git/repo/pullrequest/55?comment=2", browserLauncher.OpenedUrls[0]);
+        Assert.True(service.FindById("pr:55:c2")!.IsRead);
+        Assert.False(service.FindById("pr:55:c1")!.IsRead);
+        Assert.False(handle.IsClosed);
+        Assert.Equal(1, manager.VisibleCount);
+        Assert.Equal(1, handle.ViewModel.TotalCommentCount);
+        Assert.Equal("pr:55:c1", handle.ViewModel.Id);
+
+        // Opening the final comment closes the pill
+        handle.ViewModel.Open();
+        Assert.True(service.FindById("pr:55:c1")!.IsRead);
+        Assert.True(handle.IsClosed);
+        Assert.Equal(0, manager.VisibleCount);
+    }
+
+    [Fact]
+    public void GroupedBanner_DismissAndSnoozeApplyToAllGroupedNotifications()
+    {
+        var timeProvider = new FakeTimeProvider(new DateTimeOffset(2026, 12, 10, 12, 0, 0, TimeSpan.Zero));
+        using var service = CreateNotificationService(timeProvider, out _);
+        var handles = new List<FakeBannerWindowHandle>();
+
+        using var manager = new AlertBannerManager(
+            service,
+            timeProvider,
+            new InlineUiThreadDispatcher(),
+            vm =>
+            {
+                var handle = new FakeBannerWindowHandle(vm);
+                handles.Add(handle);
+                return handle;
+            },
+            () => new BannerRect(0, 0, 1920, 1040));
+
+        var added = service.AddMentions([
+            CreateNotification("pr:10:c1", 10, timeProvider.GetUtcNow(), NotificationSourceKind.PullRequest),
+            CreateNotification("pr:10:c2", 10, timeProvider.GetUtcNow().AddMinutes(1), NotificationSourceKind.OwnedPullRequestComment),
+            CreateNotification("pr:20:c1", 20, timeProvider.GetUtcNow(), NotificationSourceKind.PullRequest),
+            CreateNotification("pr:20:c2", 20, timeProvider.GetUtcNow().AddMinutes(1), NotificationSourceKind.PullRequestReviewer)
+        ]);
+
+        manager.ShowMentions(added);
+        Assert.Equal(2, manager.VisibleCount);
+
+        handles[0].ViewModel.Dismiss();
+        Assert.True(handles[0].IsClosed);
+        Assert.True(service.FindById("pr:10:c1")!.IsDismissed);
+        Assert.True(service.FindById("pr:10:c2")!.IsDismissed);
+        Assert.Equal(1, manager.VisibleCount);
+
+        handles[1].ViewModel.Snooze15Minutes();
+        Assert.True(handles[1].IsClosed);
+        Assert.True(service.FindById("pr:20:c1")!.IsSnoozed);
+        Assert.True(service.FindById("pr:20:c2")!.IsSnoozed);
+        Assert.Equal(0, manager.VisibleCount);
+    }
+
+    [Fact]
+    public void GroupedBanner_ExternalMentionStateChanged_RemovesOnlyAffectedNotificationUntilEmpty()
+    {
+        var timeProvider = new FakeTimeProvider(new DateTimeOffset(2026, 12, 10, 12, 0, 0, TimeSpan.Zero));
+        using var service = CreateNotificationService(timeProvider, out _);
+        var handles = new List<FakeBannerWindowHandle>();
+
+        using var manager = new AlertBannerManager(
+            service,
+            timeProvider,
+            new InlineUiThreadDispatcher(),
+            vm =>
+            {
+                var handle = new FakeBannerWindowHandle(vm);
+                handles.Add(handle);
+                return handle;
+            },
+            () => new BannerRect(0, 0, 1920, 1040));
+
+        var added = service.AddMentions([
+            CreateNotification("pr:1:c1", 1, timeProvider.GetUtcNow(), NotificationSourceKind.PullRequest),
+            CreateNotification("pr:1:c2", 1, timeProvider.GetUtcNow().AddSeconds(-1), NotificationSourceKind.OwnedPullRequestComment),
+            CreateNotification("wi:2", 2, timeProvider.GetUtcNow().AddMinutes(-1), NotificationSourceKind.WorkItem),
+            CreateNotification("wi:3", 3, timeProvider.GetUtcNow().AddMinutes(-2), NotificationSourceKind.WorkItem),
+            CreateNotification("pr:4:c1", 4, timeProvider.GetUtcNow().AddMinutes(-3), NotificationSourceKind.PullRequest),
+            CreateNotification("pr:4:c2", 4, timeProvider.GetUtcNow().AddMinutes(-3).AddSeconds(-1), NotificationSourceKind.PullRequestReviewer)
+        ]);
+
+        manager.ShowMentions(added);
+        Assert.Equal(3, manager.VisibleCount);
+        Assert.Equal(1, manager.QueuedCount);
+
+        // External read on one queued comment keeps queued pill alive with 1 remaining comment
+        service.MarkRead("pr:4:c1");
+        Assert.Equal(1, manager.QueuedCount);
+
+        // External read on one visible comment keeps visible pill open with 1 remaining comment
+        service.MarkRead("pr:1:c1");
+        Assert.False(handles[0].IsClosed);
+        Assert.Equal(3, manager.VisibleCount);
+        Assert.False(handles[0].ViewModel.IsGrouped);
+        Assert.Equal("pr:1:c2", handles[0].ViewModel.Id);
+
+        // External read on the remaining visible comment closes the pill and promotes queued PR #4 (with only pr:4:c2)
+        service.MarkRead("pr:1:c2");
+        Assert.True(handles[0].IsClosed);
+        Assert.Equal(3, manager.VisibleCount);
+        Assert.Equal(0, manager.QueuedCount);
+        Assert.Equal("pr:4:c2", handles[3].ViewModel.Id);
+        Assert.False(handles[3].ViewModel.IsGrouped);
+    }
+
     private static void AssertBoundsWithinWorkArea(IReadOnlyList<FakeBannerWindowHandle> handles, BannerRect workArea)
     {
         foreach (var handle in handles)

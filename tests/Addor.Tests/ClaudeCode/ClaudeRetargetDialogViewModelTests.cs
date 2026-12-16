@@ -171,6 +171,172 @@ public sealed class ClaudeRetargetDialogViewModelTests
         Assert.Equal("pr-99", bannerRetargetId);
     }
 
+    [Fact]
+    public async Task LoadSuggestionAsync_MapsSuggestedModelLevelAndRespectsDefaultAgent()
+    {
+        var configService = new StubConfigService(new AppConfig
+        {
+            RepositoryMappings = SampleMappings,
+            DefaultRetargetAgent = RetargetAgent.Codex,
+            CodexCliCommand = "codex-cli"
+        });
+        var suggestionService = new StubSuggestionService(new ClaudeRetargetSuggestion(
+            SuggestedRepositoryName: "Backend",
+            SuggestedLocalPath: @"C:\repos\backend",
+            SuggestedPrompt: "Fix API",
+            Reasoning: "High complexity",
+            UsedAi: true,
+            FallbackReason: null,
+            SuggestedModelLevel: RetargetModelLevel.High));
+        var launcher = new StubSessionLauncher(ClaudeLaunchResult.Success("wt.exe"));
+
+        var vm = new ClaudeRetargetDialogViewModel(SampleNotification, configService, suggestionService, launcher);
+        Assert.Equal(RetargetAgent.Codex, vm.SelectedAgent);
+        Assert.Equal("Launch Codex", vm.LaunchButtonText);
+
+        await vm.LoadSuggestionAsync();
+
+        Assert.Equal(RetargetModelLevel.High, vm.SuggestedModelLevel);
+        Assert.Equal(RetargetModelCatalog.CodexHighModel, vm.SelectedModel);
+        Assert.Contains("high", vm.SuggestedModelLevelText, StringComparison.OrdinalIgnoreCase);
+
+        vm.Launch();
+        Assert.NotNull(launcher.LastRequest);
+        Assert.Equal(RetargetAgent.Codex, launcher.LastRequest!.Agent);
+        Assert.Equal("codex-cli", launcher.LastRequest.ClaudeCliCommand);
+        Assert.Equal(RetargetModelCatalog.CodexHighModel, launcher.LastRequest.Model);
+    }
+
+    [Fact]
+    public async Task SwitchingAgent_PreservesKnownTierOrFallsBackToAiTier()
+    {
+        var configService = new StubConfigService(new AppConfig
+        {
+            RepositoryMappings = SampleMappings,
+            DefaultRetargetAgent = RetargetAgent.Claude
+        });
+        var suggestionService = new StubSuggestionService(new ClaudeRetargetSuggestion(
+            "Addor", @"C:\repos\addor", "Prompt", "Low", true, null, RetargetModelLevel.Low));
+        var launcher = new StubSessionLauncher(ClaudeLaunchResult.Success("wt.exe"));
+
+        var vm = new ClaudeRetargetDialogViewModel(SampleNotification, configService, suggestionService, launcher);
+        await vm.LoadSuggestionAsync();
+        Assert.Equal(RetargetModelCatalog.ClaudeLowModel, vm.SelectedModel);
+
+        // User picks High tier on Claude, then switches to Codex -> preserves High tier
+        vm.SelectedModel = RetargetModelCatalog.ClaudeHighModel;
+        vm.SelectedAgent = RetargetAgent.Codex;
+        Assert.Equal(RetargetModelCatalog.CodexHighModel, vm.SelectedModel);
+        Assert.Equal("Launch Codex", vm.LaunchButtonText);
+
+        // User enters custom model, then switches back to Claude -> falls back to AI-suggested Low tier
+        vm.SelectedModel = "my-custom-codex-model";
+        vm.SelectedAgent = RetargetAgent.Claude;
+        Assert.Equal(RetargetModelCatalog.ClaudeLowModel, vm.SelectedModel);
+        Assert.Equal("Launch Claude Code", vm.LaunchButtonText);
+    }
+
+    [Fact]
+    public async Task RegenerateSuggestionAsync_KeepsSelectedAgentAndUpdatesModelFromRegeneratedLevel()
+    {
+        var configService = new StubConfigService(new AppConfig
+        {
+            RepositoryMappings = SampleMappings,
+            DefaultRetargetAgent = RetargetAgent.Claude
+        });
+        var suggestionService = new SequencedSuggestionService(
+            new ClaudeRetargetSuggestion("Addor", @"C:\repos\addor", "First", "Mid", true, null, RetargetModelLevel.Mid),
+            new ClaudeRetargetSuggestion("Addor", @"C:\repos\addor", "Second", "No level", true, null, null));
+        var launcher = new StubSessionLauncher(ClaudeLaunchResult.Success("wt.exe"));
+
+        var vm = new ClaudeRetargetDialogViewModel(SampleNotification, configService, suggestionService, launcher);
+        await vm.LoadSuggestionAsync();
+        Assert.Equal(RetargetModelCatalog.ClaudeMidModel, vm.SelectedModel);
+
+        vm.SelectedAgent = RetargetAgent.Codex;
+        Assert.Equal(RetargetModelCatalog.CodexMidModel, vm.SelectedModel);
+
+        await vm.RegenerateSuggestionAsync();
+        Assert.Equal(RetargetAgent.Codex, vm.SelectedAgent);
+        Assert.Null(vm.SuggestedModelLevel);
+        Assert.Equal(string.Empty, vm.SelectedModel);
+
+        vm.Launch();
+        Assert.Null(launcher.LastRequest!.Model);
+    }
+
+    [Fact]
+    public async Task RegenerateSuggestionAsync_WithExtraContext_RemembersExtraContextAndPassesCurrentDraft()
+    {
+        var configService = new StubConfigService(new AppConfig
+        {
+            RepositoryMappings = SampleMappings,
+            DefaultRetargetAgent = RetargetAgent.Claude
+        });
+        var suggestionService = new CapturingSuggestionService(
+            new ClaudeRetargetSuggestion("Addor", @"C:\repos\addor", "Initial prompt", "Initial", true, null, RetargetModelLevel.Mid),
+            new ClaudeRetargetSuggestion("Backend", @"C:\repos\backend", "Refined prompt", "Updated", true, null, RetargetModelLevel.High),
+            new ClaudeRetargetSuggestion("Addor", @"C:\repos\addor", "Fresh prompt", "Fresh", true, null, RetargetModelLevel.Low));
+        var launcher = new StubSessionLauncher(ClaudeLaunchResult.Success("wt.exe"));
+
+        var vm = new ClaudeRetargetDialogViewModel(SampleNotification, configService, suggestionService, launcher);
+        await vm.LoadSuggestionAsync();
+        Assert.Equal(string.Empty, vm.LastRegenerationExtraContext);
+        Assert.Null(suggestionService.CapturedContexts[0]);
+
+        vm.PromptText = "User edited prompt";
+        vm.SelectedModel = RetargetModelCatalog.ClaudeHighModel;
+
+        await vm.RegenerateSuggestionAsync("  Focus on unit tests  ");
+
+        Assert.Equal("  Focus on unit tests  ", vm.LastRegenerationExtraContext);
+        var captured = suggestionService.CapturedContexts[1];
+        Assert.NotNull(captured);
+        Assert.Equal("Focus on unit tests", captured!.ExtraContext);
+        Assert.Equal("Addor", captured.CurrentRepositoryName);
+        Assert.Equal(RetargetModelLevel.High, captured.CurrentModelLevel);
+        Assert.Equal("User edited prompt", captured.CurrentPrompt);
+
+        Assert.Equal("Backend", vm.SelectedRepository?.Name);
+        Assert.Equal(@"C:\repos\backend", vm.TargetDirectory);
+        Assert.Equal("Refined prompt", vm.PromptText);
+        Assert.Equal(RetargetModelLevel.High, vm.SuggestedModelLevel);
+
+        await vm.RegenerateSuggestionAsync("   ");
+
+        Assert.Equal("   ", vm.LastRegenerationExtraContext);
+        Assert.Null(suggestionService.CapturedContexts[2]);
+        Assert.Equal("Fresh prompt", vm.PromptText);
+    }
+
+    [Fact]
+    public async Task RegenerateSuggestionAsync_WhenFallback_PreservesExistingDraftAndShowsFallbackReason()
+    {
+        var configService = new StubConfigService(new AppConfig
+        {
+            RepositoryMappings = SampleMappings,
+            DefaultRetargetAgent = RetargetAgent.Claude
+        });
+        var suggestionService = new SequencedSuggestionService(
+            new ClaudeRetargetSuggestion("Backend", @"C:\repos\backend", "Original prompt", "Initial", true, null, RetargetModelLevel.High),
+            new ClaudeRetargetSuggestion("Addor", @"C:\repos\addor", "Fallback prompt", null, false, "AI request failed: HTTP 503", null));
+        var launcher = new StubSessionLauncher(ClaudeLaunchResult.Success("wt.exe"));
+
+        var vm = new ClaudeRetargetDialogViewModel(SampleNotification, configService, suggestionService, launcher);
+        await vm.LoadSuggestionAsync();
+        vm.PromptText = "User edited prompt";
+
+        await vm.RegenerateSuggestionAsync("Please focus on tests");
+
+        Assert.Equal("Backend", vm.SelectedRepository?.Name);
+        Assert.Equal(@"C:\repos\backend", vm.TargetDirectory);
+        Assert.Equal(RetargetModelCatalog.ClaudeHighModel, vm.SelectedModel);
+        Assert.Equal(RetargetModelLevel.High, vm.SuggestedModelLevel);
+        Assert.Equal("User edited prompt", vm.PromptText);
+        Assert.True(vm.IsFallbackNotice);
+        Assert.Equal("AI request failed: HTTP 503", vm.StatusBannerText);
+    }
+
     private sealed class StubConfigService(AppConfig current) : IConfigService
     {
         public string ConfigFilePath => "config.json";
@@ -190,6 +356,48 @@ public sealed class ClaudeRetargetDialogViewModelTests
             MentionNotification notification,
             CancellationToken cancellationToken = default) =>
             Task.FromResult(suggestion);
+    }
+
+    private sealed class SequencedSuggestionService(params ClaudeRetargetSuggestion[] suggestions) : IClaudeRetargetSuggestionService
+    {
+        private int _index;
+
+        public Task<ClaudeRetargetSuggestion> SuggestAsync(
+            MentionNotification notification,
+            CancellationToken cancellationToken = default) =>
+            SuggestAsync(notification, null, cancellationToken);
+
+        public Task<ClaudeRetargetSuggestion> SuggestAsync(
+            MentionNotification notification,
+            ClaudeRetargetRegenerationContext? regenerationContext,
+            CancellationToken cancellationToken = default)
+        {
+            var item = suggestions[Math.Min(_index, suggestions.Length - 1)];
+            _index++;
+            return Task.FromResult(item);
+        }
+    }
+
+    private sealed class CapturingSuggestionService(params ClaudeRetargetSuggestion[] suggestions) : IClaudeRetargetSuggestionService
+    {
+        private int _index;
+        public List<ClaudeRetargetRegenerationContext?> CapturedContexts { get; } = [];
+
+        public Task<ClaudeRetargetSuggestion> SuggestAsync(
+            MentionNotification notification,
+            CancellationToken cancellationToken = default) =>
+            SuggestAsync(notification, null, cancellationToken);
+
+        public Task<ClaudeRetargetSuggestion> SuggestAsync(
+            MentionNotification notification,
+            ClaudeRetargetRegenerationContext? regenerationContext,
+            CancellationToken cancellationToken = default)
+        {
+            CapturedContexts.Add(regenerationContext);
+            var item = suggestions[Math.Min(_index, suggestions.Length - 1)];
+            _index++;
+            return Task.FromResult(item);
+        }
     }
 
     private sealed class StubSessionLauncher(ClaudeLaunchResult result) : IClaudeSessionLauncher

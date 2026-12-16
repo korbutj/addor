@@ -22,14 +22,29 @@ public sealed record NotificationModeOption(NotificationMode Mode, string Displa
 public sealed record ThemeModeOption(ThemeMode Mode, string DisplayName);
 
 /// <summary>
+/// Represents a selectable AI triage provider entry in the Settings UI.
+/// </summary>
+public sealed record TriageProviderOption(TriageProvider Provider, string DisplayName);
+
+/// <summary>
+/// Represents a selectable CLI triage output mode entry in the Settings UI.
+/// </summary>
+public sealed record TriageCliOutputModeOption(TriageCliOutputMode Mode, string DisplayName);
+
+/// <summary>
 /// Represents a selectable triage fallback category entry in the Settings UI.
 /// </summary>
 public sealed record TriageFallbackCategoryOption(NotificationTriageCategory Category, string DisplayName);
 
 /// <summary>
-/// Represents a selectable terminal preference entry for launching Claude Code sessions.
+/// Represents a selectable terminal preference entry for launching coding agent sessions.
 /// </summary>
 public sealed record ClaudeTerminalOption(ClaudeTerminalPreference Preference, string DisplayName);
+
+/// <summary>
+/// Represents a selectable default coding agent entry for notification re-targeting.
+/// </summary>
+public sealed record RetargetAgentSettingsOption(RetargetAgent Agent, string DisplayName);
 
 /// <summary>
 /// View model backing the Addor Settings dialog with inline validation and live config persistence.
@@ -52,6 +67,22 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
         new(ThemeMode.Dark, "Dark")
     ];
 
+    private static readonly IReadOnlyList<TriageProviderOption> TriageProviderOptions =
+    [
+        new(TriageProvider.Local, "Local AI (OpenAI-compatible HTTP)"),
+        new(TriageProvider.OpenAi, "OpenAI API (GPT)"),
+        new(TriageProvider.Anthropic, "Anthropic API (Claude)"),
+        new(TriageProvider.ClaudeCli, "Claude CLI (local process)"),
+        new(TriageProvider.CodexCli, "Codex CLI (local process)"),
+        new(TriageProvider.CustomCli, "Custom CLI (local process)")
+    ];
+
+    private static readonly IReadOnlyList<TriageCliOutputModeOption> TriageCliOutputModeOptions =
+    [
+        new(TriageCliOutputMode.Stdout, "Read directly from CLI stdout"),
+        new(TriageCliOutputMode.MarkdownFile, "Save response to .md file and read")
+    ];
+
     private static readonly IReadOnlyList<TriageFallbackCategoryOption> TriageFallbackCategoryOptions =
     [
         new(NotificationTriageCategory.H00man, "H00man (safe default)"),
@@ -65,6 +96,12 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
         new(ClaudeTerminalPreference.WindowsTerminal, "Windows Terminal (wt.exe)"),
         new(ClaudeTerminalPreference.PowerShell, "PowerShell (pwsh / powershell)"),
         new(ClaudeTerminalPreference.Cmd, "Command Prompt (cmd.exe)")
+    ];
+
+    private static readonly IReadOnlyList<RetargetAgentSettingsOption> RetargetAgentOptions =
+    [
+        new(RetargetAgent.Claude, RetargetModelCatalog.GetDisplayName(RetargetAgent.Claude)),
+        new(RetargetAgent.Codex, RetargetModelCatalog.GetDisplayName(RetargetAgent.Codex))
     ];
 
     private readonly IConfigService _configService;
@@ -95,12 +132,21 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
     private bool _alertOnWorkItemReassignedAway = true;
     private bool _startWithWindows;
     private bool _triageEnabled;
+    private TriageProvider _triageProvider = TriageProvider.Local;
     private string _triageEndpointUrl = AppConfig.DefaultTriageEndpointUrl;
     private string _triageModelName = AppConfig.DefaultTriageModelName;
+    private string _triageApiKey = string.Empty;
+    private string _triageCliCommand = string.Empty;
+    private string _triageCliArguments = string.Empty;
+    private TriageCliOutputMode _triageCliOutputMode = TriageCliOutputMode.Stdout;
+    private string _triageCliOutputDirectory = string.Empty;
+    private string _triageCliWorkingDirectory = string.Empty;
     private string _triageTimeoutSecondsText = AppConfig.DefaultTriageTimeoutSeconds.ToString(CultureInfo.InvariantCulture);
     private NotificationTriageCategory _triageFallbackCategory = NotificationTriageCategory.H00man;
     private ClaudeTerminalPreference _claudeTerminalPreference = ClaudeTerminalPreference.Auto;
+    private RetargetAgent _defaultRetargetAgent = RetargetAgent.Claude;
     private string _claudeCliCommand = AppConfig.DefaultClaudeCliCommand;
+    private string _codexCliCommand = AppConfig.DefaultCodexCliCommand;
     private bool _isTestingTriageConnection;
     private bool _isRetriagingAllItems;
     private string? _triageConnectionStatusMessage;
@@ -121,12 +167,21 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
     private bool _baselineAlertOnWorkItemReassignedAway = true;
     private bool _baselineStartWithWindows;
     private bool _baselineTriageEnabled;
+    private TriageProvider _baselineTriageProvider = TriageProvider.Local;
     private string _baselineTriageEndpointUrl = AppConfig.DefaultTriageEndpointUrl;
     private string _baselineTriageModelName = AppConfig.DefaultTriageModelName;
+    private string _baselineTriageApiKey = string.Empty;
+    private string _baselineTriageCliCommand = string.Empty;
+    private string _baselineTriageCliArguments = string.Empty;
+    private TriageCliOutputMode _baselineTriageCliOutputMode = TriageCliOutputMode.Stdout;
+    private string _baselineTriageCliOutputDirectory = string.Empty;
+    private string _baselineTriageCliWorkingDirectory = string.Empty;
     private string _baselineTriageTimeoutSecondsText = AppConfig.DefaultTriageTimeoutSeconds.ToString(CultureInfo.InvariantCulture);
     private NotificationTriageCategory _baselineTriageFallbackCategory = NotificationTriageCategory.H00man;
     private ClaudeTerminalPreference _baselineClaudeTerminalPreference = ClaudeTerminalPreference.Auto;
+    private RetargetAgent _baselineDefaultRetargetAgent = RetargetAgent.Claude;
     private string _baselineClaudeCliCommand = AppConfig.DefaultClaudeCliCommand;
+    private string _baselineCodexCliCommand = AppConfig.DefaultCodexCliCommand;
     private IReadOnlyList<RepositoryMapping> _baselineRepositoryMappings = [];
     private bool _isLoadingConfig;
     private bool _hasChanges;
@@ -136,12 +191,20 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
     private string? _notificationModeError;
     private string? _themeModeError;
     private string? _customSoundPathError;
+    private string? _triageProviderError;
     private string? _triageEndpointUrlError;
     private string? _triageModelNameError;
+    private string? _triageApiKeyError;
+    private string? _triageCliCommandError;
+    private string? _triageCliOutputModeError;
+    private string? _triageCliOutputDirectoryError;
+    private string? _triageCliWorkingDirectoryError;
     private string? _triageTimeoutError;
     private string? _triageFallbackCategoryError;
     private string? _claudeTerminalPreferenceError;
+    private string? _defaultRetargetAgentError;
     private string? _claudeCliCommandError;
+    private string? _codexCliCommandError;
     private string? _startupRegistrationWarning;
     private string? _generalError;
     private bool _hasValidationErrors;
@@ -166,8 +229,8 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
             new SettingsSectionItem(SettingsSectionId.AzureDevOps, "Azure DevOps", "Organization, directory, projects, and polling"),
             new SettingsSectionItem(SettingsSectionId.NotificationsAndAlerts, "Notifications & Alerts", "Delivery mode, sounds, and alert triggers"),
             new SettingsSectionItem(SettingsSectionId.AppearanceAndStartup, "Appearance & Startup", "App theme and Windows startup"),
-            new SettingsSectionItem(SettingsSectionId.LocalAiTriage, "Local AI Triage", "Local Qwen / OpenAI-compatible classifier"),
-            new SettingsSectionItem(SettingsSectionId.RepositoriesAndClaudeCode, "Repositories & Claude", "Local repo folders, descriptions, and terminal launch")
+            new SettingsSectionItem(SettingsSectionId.LocalAiTriage, "AI Triage", "Local AI, cloud APIs, or local CLI processes"),
+            new SettingsSectionItem(SettingsSectionId.RepositoriesAndClaudeCode, "Repositories & Coding Agents", "Local repo folders, descriptions, and agent launch")
         ];
         _selectedSection = _sections[0];
         _selectedSection.IsSelected = true;
@@ -185,9 +248,17 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
 
     public IReadOnlyList<ThemeModeOption> ThemeModes => ThemeModeOptions;
 
+    public IReadOnlyList<TriageProviderOption> TriageProviders => TriageProviderOptions;
+
+    public IReadOnlyList<string> TriageModelOptions => AppConfig.GetSuggestedTriageModels(_triageProvider);
+
+    public IReadOnlyList<TriageCliOutputModeOption> TriageCliOutputModes => TriageCliOutputModeOptions;
+
     public IReadOnlyList<TriageFallbackCategoryOption> TriageFallbackCategories => TriageFallbackCategoryOptions;
 
     public IReadOnlyList<ClaudeTerminalOption> AvailableClaudeTerminalPreferences => ClaudeTerminalOptions;
+
+    public IReadOnlyList<RetargetAgentSettingsOption> AvailableRetargetAgents => RetargetAgentOptions;
 
     public ObservableCollection<RepositoryMappingEditorViewModel> RepositoryMappings { get; } = [];
 
@@ -395,6 +466,86 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
         set => SetEditableProperty(ref _triageEnabled, value);
     }
 
+    public TriageProvider TriageProvider
+    {
+        get => _triageProvider;
+        set
+        {
+            var previousProvider = _triageProvider;
+            if (!SetEditableProperty(ref _triageProvider, value))
+            {
+                return;
+            }
+
+            if (!_isLoadingConfig)
+            {
+                ApplyProviderDefaultsIfUnmodified(previousProvider, value);
+            }
+
+            OnPropertyChanged(nameof(IsHttpTriageProvider));
+            OnPropertyChanged(nameof(IsCliTriageProvider));
+            OnPropertyChanged(nameof(IsCliMarkdownOutputMode));
+            OnPropertyChanged(nameof(TriageModelOptions));
+            OnPropertyChanged(nameof(TriageEndpointUrlHint));
+            OnPropertyChanged(nameof(TriageModelNameHint));
+            OnPropertyChanged(nameof(TriageApiKeyLabel));
+            OnPropertyChanged(nameof(TriageApiKeyHint));
+            OnPropertyChanged(nameof(TriageCliCommandHint));
+            OnPropertyChanged(nameof(TriageCliArgumentsHint));
+            OnPropertyChanged(nameof(IsTriageApiKeyRequired));
+        }
+    }
+
+    public bool IsHttpTriageProvider => _triageProvider.IsHttpProvider();
+
+    public bool IsCliTriageProvider => _triageProvider.IsCliProvider();
+
+    public bool IsCliMarkdownOutputMode => IsCliTriageProvider && _triageCliOutputMode == TriageCliOutputMode.MarkdownFile;
+
+    public string TriageCliCommand
+    {
+        get => _triageCliCommand;
+        set => SetEditableProperty(ref _triageCliCommand, value ?? string.Empty);
+    }
+
+    public string TriageCliArguments
+    {
+        get => _triageCliArguments;
+        set => SetEditableProperty(ref _triageCliArguments, value ?? string.Empty);
+    }
+
+    public TriageCliOutputMode TriageCliOutputMode
+    {
+        get => _triageCliOutputMode;
+        set
+        {
+            var previousMode = _triageCliOutputMode;
+            if (!SetEditableProperty(ref _triageCliOutputMode, value))
+            {
+                return;
+            }
+
+            if (!_isLoadingConfig && _triageProvider.IsCliProvider())
+            {
+                ApplyCliOutputModeDefaultArgumentsIfUnmodified(_triageProvider, previousMode, value);
+            }
+
+            OnPropertyChanged(nameof(IsCliMarkdownOutputMode));
+        }
+    }
+
+    public string TriageCliOutputDirectory
+    {
+        get => _triageCliOutputDirectory;
+        set => SetEditableProperty(ref _triageCliOutputDirectory, value ?? string.Empty);
+    }
+
+    public string TriageCliWorkingDirectory
+    {
+        get => _triageCliWorkingDirectory;
+        set => SetEditableProperty(ref _triageCliWorkingDirectory, value ?? string.Empty);
+    }
+
     public string TriageEndpointUrl
     {
         get => _triageEndpointUrl;
@@ -406,6 +557,55 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
         get => _triageModelName;
         set => SetEditableProperty(ref _triageModelName, value ?? string.Empty);
     }
+
+    public string TriageApiKey
+    {
+        get => _triageApiKey;
+        set => SetEditableProperty(ref _triageApiKey, value ?? string.Empty);
+    }
+
+    public bool IsTriageApiKeyRequired => _triageProvider is TriageProvider.OpenAi or TriageProvider.Anthropic;
+
+    public string TriageEndpointUrlHint => _triageProvider switch
+    {
+        TriageProvider.OpenAi => "OpenAI API base URL (default: https://api.openai.com/v1).",
+        TriageProvider.Anthropic => "Anthropic API base URL (default: https://api.anthropic.com/v1).",
+        _ => "OpenAI-compatible base URL (for example, http://localhost:11434/v1 for Ollama, LM Studio, or llama.cpp)."
+    };
+
+    public string TriageModelNameHint => _triageProvider switch
+    {
+        TriageProvider.OpenAi => "Fast, low-cost GPT model (for example, gpt-4o-mini, gpt-4.1-mini, or gpt-4.1-nano).",
+        TriageProvider.Anthropic => "Fast, low-cost Claude model (for example, claude-haiku-4-5 or claude-3-5-haiku-latest).",
+        TriageProvider.ClaudeCli => "Model passed to {model} (for example, claude-haiku-5-5, claude-sonnet-5-5, or claude-opus-5-5).",
+        TriageProvider.CodexCli => "Model passed to {model} (for example, gpt-6-luna, gpt-6.2-sol, or gpt-6.1-terra).",
+        TriageProvider.CustomCli => "Optional model name substituted whenever {model} is used in CLI arguments.",
+        _ => "Local model identifier (for example, qwen2.5:7b or llama3.2)."
+    };
+
+    public string TriageCliCommandHint => _triageProvider switch
+    {
+        TriageProvider.ClaudeCli => "Executable name or full path for Claude CLI (default: claude).",
+        TriageProvider.CodexCli => "Executable name or full path for Codex CLI (default: codex).",
+        _ => "Executable name or full path for your local CLI process."
+    };
+
+    public string TriageCliArgumentsHint =>
+        "Placeholders: {model}, {outputFile} (.md path), {promptFile} (temp .md prompt), {prompt}. If {prompt}/{promptFile} are omitted, the prompt is piped via stdin.";
+
+    public string TriageApiKeyLabel => _triageProvider switch
+    {
+        TriageProvider.OpenAi => "OpenAI API Key",
+        TriageProvider.Anthropic => "Anthropic API Key",
+        _ => "API Key (optional)"
+    };
+
+    public string TriageApiKeyHint => _triageProvider switch
+    {
+        TriageProvider.OpenAi => "Stored locally in Addor's config and sent as Authorization: Bearer.",
+        TriageProvider.Anthropic => "Stored locally in Addor's config and sent as x-api-key.",
+        _ => "Optional bearer token for secured local proxies; leave blank for Ollama or LM Studio."
+    };
 
     public string TriageTimeoutSecondsText
     {
@@ -500,6 +700,12 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
         private set => SetProperty(ref _customSoundPathError, value);
     }
 
+    public string? TriageProviderError
+    {
+        get => _triageProviderError;
+        private set => SetProperty(ref _triageProviderError, value);
+    }
+
     public string? TriageEndpointUrlError
     {
         get => _triageEndpointUrlError;
@@ -510,6 +716,36 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
     {
         get => _triageModelNameError;
         private set => SetProperty(ref _triageModelNameError, value);
+    }
+
+    public string? TriageApiKeyError
+    {
+        get => _triageApiKeyError;
+        private set => SetProperty(ref _triageApiKeyError, value);
+    }
+
+    public string? TriageCliCommandError
+    {
+        get => _triageCliCommandError;
+        private set => SetProperty(ref _triageCliCommandError, value);
+    }
+
+    public string? TriageCliOutputModeError
+    {
+        get => _triageCliOutputModeError;
+        private set => SetProperty(ref _triageCliOutputModeError, value);
+    }
+
+    public string? TriageCliOutputDirectoryError
+    {
+        get => _triageCliOutputDirectoryError;
+        private set => SetProperty(ref _triageCliOutputDirectoryError, value);
+    }
+
+    public string? TriageCliWorkingDirectoryError
+    {
+        get => _triageCliWorkingDirectoryError;
+        private set => SetProperty(ref _triageCliWorkingDirectoryError, value);
     }
 
     public string? TriageTimeoutError
@@ -530,10 +766,22 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
         set => SetEditableProperty(ref _claudeTerminalPreference, value);
     }
 
+    public RetargetAgent DefaultRetargetAgent
+    {
+        get => _defaultRetargetAgent;
+        set => SetEditableProperty(ref _defaultRetargetAgent, value);
+    }
+
     public string ClaudeCliCommand
     {
         get => _claudeCliCommand;
         set => SetEditableProperty(ref _claudeCliCommand, value ?? string.Empty);
+    }
+
+    public string CodexCliCommand
+    {
+        get => _codexCliCommand;
+        set => SetEditableProperty(ref _codexCliCommand, value ?? string.Empty);
     }
 
     public string? ClaudeTerminalPreferenceError
@@ -542,10 +790,22 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
         private set => SetProperty(ref _claudeTerminalPreferenceError, value);
     }
 
+    public string? DefaultRetargetAgentError
+    {
+        get => _defaultRetargetAgentError;
+        private set => SetProperty(ref _defaultRetargetAgentError, value);
+    }
+
     public string? ClaudeCliCommandError
     {
         get => _claudeCliCommandError;
         private set => SetProperty(ref _claudeCliCommandError, value);
+    }
+
+    public string? CodexCliCommandError
+    {
+        get => _codexCliCommandError;
+        private set => SetProperty(ref _codexCliCommandError, value);
     }
 
     public RepositoryMappingEditorViewModel AddRepositoryMapping(
@@ -645,14 +905,27 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
             AlertOnWorkItemReassignedAway = current.AlertOnWorkItemReassignedAway;
             StartWithWindows = current.StartWithWindows;
             TriageEnabled = current.TriageEnabled;
+            TriageProvider = current.TriageProvider;
             TriageEndpointUrl = current.TriageEndpointUrl ?? string.Empty;
             TriageModelName = current.TriageModelName ?? string.Empty;
+            TriageApiKey = current.TriageApiKey ?? string.Empty;
+            TriageCliCommand = current.TriageCliCommand ?? string.Empty;
+            TriageCliArguments = current.TriageCliArguments ?? string.Empty;
+            TriageCliOutputMode = current.TriageCliOutputMode;
+            TriageCliOutputDirectory = current.TriageCliOutputDirectory ?? string.Empty;
+            TriageCliWorkingDirectory = current.TriageCliWorkingDirectory ?? string.Empty;
             TriageTimeoutSecondsText = current.TriageTimeoutSeconds.ToString(CultureInfo.InvariantCulture);
             TriageFallbackCategory = current.TriageFallbackCategory;
             ClaudeTerminalPreference = current.ClaudeTerminalPreference;
+            DefaultRetargetAgent = Enum.IsDefined(current.DefaultRetargetAgent)
+                ? current.DefaultRetargetAgent
+                : RetargetAgent.Claude;
             ClaudeCliCommand = string.IsNullOrWhiteSpace(current.ClaudeCliCommand)
                 ? AppConfig.DefaultClaudeCliCommand
                 : current.ClaudeCliCommand;
+            CodexCliCommand = string.IsNullOrWhiteSpace(current.CodexCliCommand)
+                ? AppConfig.DefaultCodexCliCommand
+                : current.CodexCliCommand;
 
             RepositoryMappings.Clear();
             foreach (var mapping in current.RepositoryMappings ?? [])
@@ -809,7 +1082,14 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
             TriageEndpointUrl.Trim(),
             TriageModelName.Trim(),
             TimeSpan.FromSeconds(timeoutSeconds),
-            TriageFallbackCategory);
+            TriageFallbackCategory,
+            TriageProvider,
+            string.IsNullOrWhiteSpace(TriageApiKey) ? null : TriageApiKey.Trim(),
+            string.IsNullOrWhiteSpace(TriageCliCommand) ? null : TriageCliCommand.Trim(),
+            TriageCliArguments.Trim(),
+            TriageCliOutputMode,
+            string.IsNullOrWhiteSpace(TriageCliOutputDirectory) ? null : TriageCliOutputDirectory.Trim(),
+            string.IsNullOrWhiteSpace(TriageCliWorkingDirectory) ? null : TriageCliWorkingDirectory.Trim());
     }
 
     /// <summary>
@@ -925,12 +1205,21 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
             AlertOnWorkItemAssignedToMe = AlertOnWorkItemAssignedToMe,
             AlertOnWorkItemReassignedAway = AlertOnWorkItemReassignedAway,
             TriageEnabled = TriageEnabled,
+            TriageProvider = TriageProvider,
             TriageEndpointUrl = TriageEndpointUrl,
             TriageModelName = TriageModelName,
+            TriageApiKey = string.IsNullOrWhiteSpace(TriageApiKey) ? null : TriageApiKey.Trim(),
+            TriageCliCommand = TriageCliCommand,
+            TriageCliArguments = TriageCliArguments,
+            TriageCliOutputMode = TriageCliOutputMode,
+            TriageCliOutputDirectory = string.IsNullOrWhiteSpace(TriageCliOutputDirectory) ? null : TriageCliOutputDirectory,
+            TriageCliWorkingDirectory = string.IsNullOrWhiteSpace(TriageCliWorkingDirectory) ? null : TriageCliWorkingDirectory,
             TriageTimeoutSeconds = isTriageTimeoutInteger ? triageTimeout : AppConfig.DefaultTriageTimeoutSeconds,
             TriageFallbackCategory = TriageFallbackCategory,
             ClaudeTerminalPreference = ClaudeTerminalPreference,
+            DefaultRetargetAgent = DefaultRetargetAgent,
             ClaudeCliCommand = ClaudeCliCommand,
+            CodexCliCommand = CodexCliCommand,
             RepositoryMappings = RepositoryMappings.Select(m => m.ToModel()).ToArray()
         };
 
@@ -965,11 +1254,29 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
                 case nameof(AppConfig.CustomSoundPath):
                     CustomSoundPathError = error.Message;
                     break;
+                case nameof(AppConfig.TriageProvider):
+                    TriageProviderError = error.Message;
+                    break;
                 case nameof(AppConfig.TriageEndpointUrl):
                     TriageEndpointUrlError = error.Message;
                     break;
                 case nameof(AppConfig.TriageModelName):
                     TriageModelNameError = error.Message;
+                    break;
+                case nameof(AppConfig.TriageApiKey):
+                    TriageApiKeyError = error.Message;
+                    break;
+                case nameof(AppConfig.TriageCliCommand):
+                    TriageCliCommandError = error.Message;
+                    break;
+                case nameof(AppConfig.TriageCliOutputMode):
+                    TriageCliOutputModeError = error.Message;
+                    break;
+                case nameof(AppConfig.TriageCliOutputDirectory):
+                    TriageCliOutputDirectoryError = error.Message;
+                    break;
+                case nameof(AppConfig.TriageCliWorkingDirectory):
+                    TriageCliWorkingDirectoryError = error.Message;
                     break;
                 case nameof(AppConfig.TriageTimeoutSeconds):
                     if (string.IsNullOrEmpty(TriageTimeoutError))
@@ -983,8 +1290,14 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
                 case nameof(AppConfig.ClaudeTerminalPreference):
                     ClaudeTerminalPreferenceError = error.Message;
                     break;
+                case nameof(AppConfig.DefaultRetargetAgent):
+                    DefaultRetargetAgentError = error.Message;
+                    break;
                 case nameof(AppConfig.ClaudeCliCommand):
                     ClaudeCliCommandError = error.Message;
+                    break;
+                case nameof(AppConfig.CodexCliCommand):
+                    CodexCliCommandError = error.Message;
                     break;
                 default:
                     if (!TryApplyRepositoryMappingError(error))
@@ -1011,12 +1324,20 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
         NotificationModeError = null;
         ThemeModeError = null;
         CustomSoundPathError = null;
+        TriageProviderError = null;
         TriageEndpointUrlError = null;
         TriageModelNameError = null;
+        TriageApiKeyError = null;
+        TriageCliCommandError = null;
+        TriageCliOutputModeError = null;
+        TriageCliOutputDirectoryError = null;
+        TriageCliWorkingDirectoryError = null;
         TriageTimeoutError = null;
         TriageFallbackCategoryError = null;
         ClaudeTerminalPreferenceError = null;
+        DefaultRetargetAgentError = null;
         ClaudeCliCommandError = null;
+        CodexCliCommandError = null;
         foreach (var mapping in RepositoryMappings)
         {
             mapping.NameError = null;
@@ -1035,12 +1356,20 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
             !string.IsNullOrEmpty(NotificationModeError) ||
             !string.IsNullOrEmpty(ThemeModeError) ||
             !string.IsNullOrEmpty(CustomSoundPathError) ||
+            !string.IsNullOrEmpty(TriageProviderError) ||
             !string.IsNullOrEmpty(TriageEndpointUrlError) ||
             !string.IsNullOrEmpty(TriageModelNameError) ||
+            !string.IsNullOrEmpty(TriageApiKeyError) ||
+            !string.IsNullOrEmpty(TriageCliCommandError) ||
+            !string.IsNullOrEmpty(TriageCliOutputModeError) ||
+            !string.IsNullOrEmpty(TriageCliOutputDirectoryError) ||
+            !string.IsNullOrEmpty(TriageCliWorkingDirectoryError) ||
             !string.IsNullOrEmpty(TriageTimeoutError) ||
             !string.IsNullOrEmpty(TriageFallbackCategoryError) ||
             !string.IsNullOrEmpty(ClaudeTerminalPreferenceError) ||
+            !string.IsNullOrEmpty(DefaultRetargetAgentError) ||
             !string.IsNullOrEmpty(ClaudeCliCommandError) ||
+            !string.IsNullOrEmpty(CodexCliCommandError) ||
             RepositoryMappings.Any(m => m.HasErrors) ||
             !string.IsNullOrEmpty(GeneralError);
 
@@ -1060,12 +1389,22 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
 
         GetSection(SettingsSectionId.LocalAiTriage).ErrorCount =
             CountNonEmpty(
+                TriageProviderError,
                 TriageEndpointUrlError,
                 TriageModelNameError,
+                TriageApiKeyError,
+                TriageCliCommandError,
+                TriageCliOutputModeError,
+                TriageCliOutputDirectoryError,
+                TriageCliWorkingDirectoryError,
                 TriageTimeoutError,
                 TriageFallbackCategoryError);
 
-        var repoErrorCount = CountNonEmpty(ClaudeTerminalPreferenceError, ClaudeCliCommandError);
+        var repoErrorCount = CountNonEmpty(
+            ClaudeTerminalPreferenceError,
+            DefaultRetargetAgentError,
+            ClaudeCliCommandError,
+            CodexCliCommandError);
         foreach (var mapping in RepositoryMappings)
         {
             repoErrorCount += CountNonEmpty(mapping.NameError, mapping.LocalPathError);
@@ -1110,12 +1449,21 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
         _baselineAlertOnWorkItemReassignedAway = _alertOnWorkItemReassignedAway;
         _baselineStartWithWindows = _startWithWindows;
         _baselineTriageEnabled = _triageEnabled;
+        _baselineTriageProvider = _triageProvider;
         _baselineTriageEndpointUrl = _triageEndpointUrl;
         _baselineTriageModelName = _triageModelName;
+        _baselineTriageApiKey = _triageApiKey;
+        _baselineTriageCliCommand = _triageCliCommand;
+        _baselineTriageCliArguments = _triageCliArguments;
+        _baselineTriageCliOutputMode = _triageCliOutputMode;
+        _baselineTriageCliOutputDirectory = _triageCliOutputDirectory;
+        _baselineTriageCliWorkingDirectory = _triageCliWorkingDirectory;
         _baselineTriageTimeoutSecondsText = _triageTimeoutSecondsText;
         _baselineTriageFallbackCategory = _triageFallbackCategory;
         _baselineClaudeTerminalPreference = _claudeTerminalPreference;
+        _baselineDefaultRetargetAgent = _defaultRetargetAgent;
         _baselineClaudeCliCommand = _claudeCliCommand;
+        _baselineCodexCliCommand = _codexCliCommand;
         _baselineRepositoryMappings = RepositoryMappings.Select(m => m.ToModel()).ToArray();
     }
 
@@ -1138,14 +1486,101 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
             _alertOnWorkItemReassignedAway != _baselineAlertOnWorkItemReassignedAway ||
             _startWithWindows != _baselineStartWithWindows ||
             _triageEnabled != _baselineTriageEnabled ||
+            _triageProvider != _baselineTriageProvider ||
             !string.Equals(_triageEndpointUrl, _baselineTriageEndpointUrl, StringComparison.Ordinal) ||
             !string.Equals(_triageModelName, _baselineTriageModelName, StringComparison.Ordinal) ||
+            !string.Equals(_triageApiKey, _baselineTriageApiKey, StringComparison.Ordinal) ||
+            !string.Equals(_triageCliCommand, _baselineTriageCliCommand, StringComparison.Ordinal) ||
+            !string.Equals(_triageCliArguments, _baselineTriageCliArguments, StringComparison.Ordinal) ||
+            _triageCliOutputMode != _baselineTriageCliOutputMode ||
+            !string.Equals(_triageCliOutputDirectory, _baselineTriageCliOutputDirectory, StringComparison.Ordinal) ||
+            !string.Equals(_triageCliWorkingDirectory, _baselineTriageCliWorkingDirectory, StringComparison.Ordinal) ||
             !string.Equals(_triageTimeoutSecondsText, _baselineTriageTimeoutSecondsText, StringComparison.Ordinal) ||
             _triageFallbackCategory != _baselineTriageFallbackCategory ||
             _claudeTerminalPreference != _baselineClaudeTerminalPreference ||
+            _defaultRetargetAgent != _baselineDefaultRetargetAgent ||
             !string.Equals(_claudeCliCommand, _baselineClaudeCliCommand, StringComparison.Ordinal) ||
+            !string.Equals(_codexCliCommand, _baselineCodexCliCommand, StringComparison.Ordinal) ||
             !currentMappings.SequenceEqual(_baselineRepositoryMappings);
     }
+
+    private void ApplyProviderDefaultsIfUnmodified(TriageProvider previousProvider, TriageProvider nextProvider)
+    {
+        if (nextProvider.IsHttpProvider())
+        {
+            var currentEndpoint = _triageEndpointUrl.Trim().TrimEnd('/');
+            if (string.IsNullOrEmpty(currentEndpoint) ||
+                string.Equals(currentEndpoint, AppConfig.GetDefaultTriageEndpointUrl(previousProvider), StringComparison.OrdinalIgnoreCase) ||
+                IsKnownDefaultTriageEndpoint(currentEndpoint))
+            {
+                TriageEndpointUrl = AppConfig.GetDefaultTriageEndpointUrl(nextProvider);
+            }
+        }
+
+        if (nextProvider.IsCliProvider())
+        {
+            var currentCommand = _triageCliCommand.Trim();
+            if (string.IsNullOrEmpty(currentCommand) ||
+                string.Equals(currentCommand, AppConfig.GetDefaultTriageCliCommand(previousProvider), StringComparison.OrdinalIgnoreCase) ||
+                IsKnownDefaultTriageCliCommand(currentCommand))
+            {
+                TriageCliCommand = AppConfig.GetDefaultTriageCliCommand(nextProvider);
+            }
+
+            var currentArgs = _triageCliArguments.Trim();
+            if (string.IsNullOrEmpty(currentArgs) ||
+                string.Equals(currentArgs, AppConfig.GetDefaultTriageCliArguments(previousProvider, _triageCliOutputMode), StringComparison.OrdinalIgnoreCase) ||
+                IsKnownDefaultTriageCliArguments(currentArgs))
+            {
+                TriageCliArguments = AppConfig.GetDefaultTriageCliArguments(nextProvider, _triageCliOutputMode);
+            }
+        }
+
+        var currentModel = _triageModelName.Trim();
+        if (string.IsNullOrEmpty(currentModel) ||
+            string.Equals(currentModel, AppConfig.GetDefaultTriageModelName(previousProvider), StringComparison.OrdinalIgnoreCase) ||
+            AppConfig.GetSuggestedTriageModels(previousProvider).Contains(currentModel, StringComparer.OrdinalIgnoreCase) ||
+            IsKnownDefaultTriageModel(currentModel))
+        {
+            TriageModelName = AppConfig.GetDefaultTriageModelName(nextProvider);
+        }
+    }
+
+    private void ApplyCliOutputModeDefaultArgumentsIfUnmodified(
+        TriageProvider provider,
+        TriageCliOutputMode previousMode,
+        TriageCliOutputMode nextMode)
+    {
+        var currentArgs = _triageCliArguments.Trim();
+        if (string.IsNullOrEmpty(currentArgs) ||
+            string.Equals(currentArgs, AppConfig.GetDefaultTriageCliArguments(provider, previousMode), StringComparison.OrdinalIgnoreCase) ||
+            IsKnownDefaultTriageCliArguments(currentArgs))
+        {
+            TriageCliArguments = AppConfig.GetDefaultTriageCliArguments(provider, nextMode);
+        }
+    }
+
+    private static bool IsKnownDefaultTriageEndpoint(string endpointUrl) =>
+        string.Equals(endpointUrl, AppConfig.DefaultTriageEndpointUrl, StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(endpointUrl, AppConfig.DefaultOpenAiTriageEndpointUrl, StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(endpointUrl, AppConfig.DefaultAnthropicTriageEndpointUrl, StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsKnownDefaultTriageModel(string modelName) =>
+        string.Equals(modelName, AppConfig.DefaultTriageModelName, StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(modelName, AppConfig.DefaultOpenAiTriageModelName, StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(modelName, AppConfig.DefaultAnthropicTriageModelName, StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(modelName, AppConfig.DefaultClaudeCliTriageModelName, StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(modelName, AppConfig.DefaultCodexCliTriageModelName, StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsKnownDefaultTriageCliCommand(string command) =>
+        string.Equals(command, AppConfig.DefaultClaudeCliTriageCommand, StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(command, AppConfig.DefaultCodexCliTriageCommand, StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsKnownDefaultTriageCliArguments(string arguments) =>
+        string.Equals(arguments, AppConfig.DefaultClaudeCliTriageArguments, StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(arguments, AppConfig.DefaultCodexCliTriageArgumentsStdout, StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(arguments, AppConfig.DefaultCodexCliTriageArgumentsMarkdown, StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(arguments, "{outputFile}", StringComparison.OrdinalIgnoreCase);
 
     private void OnRepositoryMappingChanged()
     {

@@ -2,9 +2,11 @@ using Addor.Core.Settings;
 using System.IO;
 using Addor.Themes;
 using Addor.Core.Themes;
+using System.ComponentModel;
 using OpenFileDialog = Microsoft.Win32.OpenFileDialog;
 using OpenFolderDialog = Microsoft.Win32.OpenFolderDialog;
 using RoutedEventArgs = System.Windows.RoutedEventArgs;
+using Visibility = System.Windows.Visibility;
 using Window = System.Windows.Window;
 
 namespace Addor.Settings;
@@ -17,6 +19,7 @@ public partial class SettingsWindow : Window
     private readonly SettingsViewModel _viewModel;
     private readonly IThemeService? _themeService;
     private bool _isClosed;
+    private bool _isSyncingTriageApiKey;
 
     public SettingsWindow(SettingsViewModel viewModel, IThemeService? themeService = null)
     {
@@ -26,6 +29,8 @@ public partial class SettingsWindow : Window
         InitializeComponent();
 
         DataContext = _viewModel;
+        SyncTriageApiKeyToPasswordBox();
+        _viewModel.PropertyChanged += OnViewModelPropertyChanged;
         _viewModel.SaveSucceeded += OnSaveSucceeded;
         _viewModel.CancelRequested += OnCancelRequested;
         SourceInitialized += OnSourceInitialized;
@@ -118,6 +123,110 @@ public partial class SettingsWindow : Window
         await _viewModel.RetriageAllItemsAsync();
     }
 
+    private void OnTriageApiKeyPasswordChanged(object sender, RoutedEventArgs e)
+    {
+        if (_isSyncingTriageApiKey)
+        {
+            return;
+        }
+
+        _isSyncingTriageApiKey = true;
+        try
+        {
+            _viewModel.TriageApiKey = TriageApiKeyPasswordBox.Password;
+        }
+        finally
+        {
+            _isSyncingTriageApiKey = false;
+        }
+    }
+
+    private void OnShowTriageApiKeyChanged(object sender, RoutedEventArgs e)
+    {
+        var showPlainText = ShowTriageApiKeyCheckBox.IsChecked == true;
+        if (showPlainText)
+        {
+            TriageApiKeyPasswordBox.Visibility = Visibility.Collapsed;
+            TriageApiKeyTextBox.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            SyncTriageApiKeyToPasswordBox();
+            TriageApiKeyTextBox.Visibility = Visibility.Collapsed;
+            TriageApiKeyPasswordBox.Visibility = Visibility.Visible;
+        }
+    }
+
+    private void OnBrowseTriageCliOutputDirectoryClick(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFolderDialog
+        {
+            Title = "Select Triage Markdown Output Folder"
+        };
+
+        if (!string.IsNullOrWhiteSpace(_viewModel.TriageCliOutputDirectory) &&
+            Directory.Exists(_viewModel.TriageCliOutputDirectory))
+        {
+            dialog.InitialDirectory = _viewModel.TriageCliOutputDirectory;
+        }
+
+        if (dialog.ShowDialog(this) == true)
+        {
+            _viewModel.TriageCliOutputDirectory = dialog.FolderName;
+        }
+    }
+
+    private void OnBrowseTriageCliWorkingDirectoryClick(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFolderDialog
+        {
+            Title = "Select CLI Agent Starting Directory"
+        };
+
+        if (!string.IsNullOrWhiteSpace(_viewModel.TriageCliWorkingDirectory) &&
+            Directory.Exists(_viewModel.TriageCliWorkingDirectory))
+        {
+            dialog.InitialDirectory = _viewModel.TriageCliWorkingDirectory;
+        }
+
+        if (dialog.ShowDialog(this) == true)
+        {
+            _viewModel.TriageCliWorkingDirectory = dialog.FolderName;
+        }
+    }
+
+    private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (string.Equals(e.PropertyName, nameof(SettingsViewModel.TriageApiKey), StringComparison.Ordinal))
+        {
+            SyncTriageApiKeyToPasswordBox();
+        }
+    }
+
+    private void SyncTriageApiKeyToPasswordBox()
+    {
+        if (_isSyncingTriageApiKey || TriageApiKeyPasswordBox is null)
+        {
+            return;
+        }
+
+        var expected = _viewModel.TriageApiKey ?? string.Empty;
+        if (string.Equals(TriageApiKeyPasswordBox.Password, expected, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _isSyncingTriageApiKey = true;
+        try
+        {
+            TriageApiKeyPasswordBox.Password = expected;
+        }
+        finally
+        {
+            _isSyncingTriageApiKey = false;
+        }
+    }
+
     private void OnAddRepositoryMappingClick(object sender, RoutedEventArgs e)
     {
         _viewModel.AddRepositoryMapping();
@@ -205,6 +314,7 @@ public partial class SettingsWindow : Window
     private void OnWindowClosed(object? sender, EventArgs e)
     {
         _isClosed = true;
+        _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
         _viewModel.SaveSucceeded -= OnSaveSucceeded;
         _viewModel.CancelRequested -= OnCancelRequested;
         SourceInitialized -= OnSourceInitialized;

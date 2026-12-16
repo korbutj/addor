@@ -47,6 +47,77 @@ cp -rf source dest          # NOT: cp -r source dest
 - `apt-get` - use `-y` flag
 - `brew` - use `HOMEBREW_NO_AUTO_UPDATE=1` env var
 
+## Project Architecture & Design Patterns
+
+Addor is a Windows system tray application (.NET 10, WPF + WinForms `NotifyIcon`) that polls Azure DevOps for `@mention`s, work item assignments, and PR reviewer/comment alerts using the user's Azure CLI (`az login`) session, with optional AI triage and Claude/Codex session launching.
+
+### Solution Layout & Boundaries
+
+- **`src/Addor.Core`** (`net10.0`): Platform-agnostic core library with **zero WPF/WinForms/WinRT dependencies**. Contains all domain models, API clients, pollers, notification orchestration, AI triage, Claude Code retargeting/launching, config/persistence, reliability, logging, themes, and ViewModels.
+- **`src/Addor`** (`net10.0-windows10.0.17763.0`, `UseWPF=true`, `UseWindowsForms=true`): Thin Windows desktop shell implementing the UI/OS seams defined in `Addor.Core`, plus XAML views, tray icon/menu, and single-file publishing (`addor.exe`).
+- **`tests/Addor.Core.Tests`** (`net10.0`, xUnit): Fast, headless unit tests for `Addor.Core`.
+- **`tests/Addor.Tests`** (`net10.0-windows10.0.17763.0`, xUnit): Windows/WPF/WinForms integration, shell, tray, theme, and packaging tests.
+- `InternalsVisibleTo` exposes `Addor.Core` internals to `Addor`, `Addor.Core.Tests`, and `Addor.Tests`, and `Addor` internals to `Addor.Tests`.
+- Build & test: `dotnet test` (solution root `Addor.sln`).
+
+### Entry Point & Composition Root
+
+1. `src/Addor/Program.cs` (`[STAThread]`): Acquires `SingleInstanceGuard` mutex -> builds `IHost` via `AppHostBuilder.BuildHost(args)` -> constructs `HiddenTrayApplication` (WPF `Application` with no main window) -> attaches `UnhandledExceptionWiring` -> runs WPF message loop.
+2. `src/Addor/Shell/AppHostBuilder.cs`: Configures `StructuredFileLoggerProvider`, calls `services.AddAddorCore(...)`, and registers Windows-specific adapters (`WpfUiThreadDispatcher`, `TrayController`, `AlertBannerManager`, `AlertSoundPlayer`, `NativeToastAdapter`, `MentionHistoryPopoverService`, `SettingsWindowService`, `ClaudeRetargetDialogService`, `WindowsRegistryRunKeyStore`, `WindowsSystemPowerAndNetworkEvents`, `WindowsSystemThemeProvider`, `WpfThemeApplicator`).
+3. `src/Addor.Core/Shell/AddorCoreServiceCollectionExtensions.cs`: Central DI registration for all core services, `HttpClient` pipelines, and `IHostedService` background workers (`AuthRecoveryCoordinator`, `WorkItemMentionPoller`, `PullRequestPollingService`, `PowerAndNetworkRecoveryService`, `NotificationCoordinator`).
+4. `src/Addor.Core/Shell/AppLifecycle.cs`: Thread-safe shutdown coordination (`IAppLifecycle`) shared between the tray shell and unhandled exception wiring.
+
+### Subsystem Map
+
+| Area | `Addor.Core` (Logic & Interfaces) | `Addor` (Windows / UI Adapters) |
+| --- | --- | --- |
+| **Auth** | `AzureCliTokenProvider`, `CachingAzdoTokenProvider`, `AzdoAuthDelegatingHandler`, `AuthRecoveryCoordinator`, `UserIdentityService`, `AzureTenantService`, `HiddenProcessRunner` | — |
+| **WorkItems** | `WorkItemApiClient`, `WorkItemMentionExtractor`, `WorkItemMentionPoller`, `JsonSeenMentionStore`, `JsonWorkItemAssignmentStateStore`, `HtmlSnippetFormatter` | — |
+| **PullRequests** | `AzureDevOpsPrClient`, `PullRequestMentionExtractor`, `PullRequestOwnedCommentExtractor`, `PullRequestChangeTracker`, `PullRequestPollingService` | — |
+| **Notifications** | `NotificationCoordinator`, `NotificationService`, `NotificationDispatcher`, `JsonNotificationStateStore`, `MentionHistoryViewModel`, `AlertBannerViewModel`, `MentionNotificationViewModel`, `AlertBannerLayoutCalculator`, `MentionHistoryPositionCalculator` | `AlertBannerManager` + `AlertBannerWindow`, `MentionHistoryPopoverService` + `MentionHistoryWindow`, `FullMessageWindow`, `NativeToastAdapter`, `AlertSoundPlayer`, `MarkdownFlowDocumentBuilder` |
+| **Triage** | `NotificationTriageService`, `OpenAiCompatibleTriageClassifier`, `AiChatCompletionTransport`, `CliTriageProcessTransport`, `TriageResponseParser` | — |
+| **ClaudeCode** | `ClaudeSessionLauncher`, `OpenAiCompatibleClaudeRetargetSuggestionService`, `ClaudeRetargetDialogViewModel`, `ClaudeRetargetFallbackBuilder`, `ClaudeRetargetResponseParser`, `SystemTerminalProcessStarter` | `ClaudeRetargetDialogService` + `ClaudeRetargetDialogWindow` |
+| **Reliability** | `ResilientHttpDelegatingHandler`, `RetryAfterParser`, `PollingBackoffState`, `PollingHealthCoordinator`, `PowerAndNetworkRecoveryService` | `WindowsSystemPowerAndNetworkEvents` |
+| **Configuration & Settings** | `AppConfig`, `JsonConfigService`, `ConfigValidation`, `SettingsViewModel`, `RepositoryMappingEditorViewModel` | `SettingsWindowService` + `SettingsWindow` |
+| **Themes** | `ThemeService`, `EffectiveTheme` | `WpfThemeApplicator`, `WindowsSystemThemeProvider`, `WindowTitleBarThemeHelper`, `DarkTheme.xaml`, `LightTheme.xaml` |
+| **Tray** | `ITrayController`, `IUiThreadDispatcher`, `SynchronousUiThreadDispatcher`, `TrayTooltipFormatter` | `TrayController`, `ThemedTrayMenuRenderer`, `TrayIconFactory`, `WpfUiThreadDispatcher` |
+| **Infrastructure & Logging** | `AppPaths`, `SingleInstanceGuard`, `StartupRegistrationService`, `StructuredFileLoggerProvider`, `LogSecretRedactor`, `LogDirectoryOpener` | `WindowsRegistryRunKeyStore` |
+
+### Key Design Patterns
+
+- **Ports & Adapters (Hexagonal Seam)**: Keep business logic, layout math, parsing, and ViewModels in `Addor.Core` behind interfaces; keep Win32/WPF/WinForms/UWP calls isolated in `Addor`. Never add WPF/WinForms references to `Addor.Core`.
+- **Event-Driven Notification Pipeline**:
+  - `WorkItemMentionPoller` and `PullRequestPollingService` (`IHostedService`, serialized per-poller via `SemaphoreSlim _pollGate`) emit typed domain events (`MentionsDetected`, `AssignmentAlertsDetected`, `ReviewerAlertsDetected`, `OwnedPrCommentAlertsDetected`).
+  - `NotificationCoordinator` (`IHostedService`) subscribes to poller events -> records items in `NotificationService` -> optionally runs AI triage under a bounded `SemaphoreSlim` (`_triageConcurrencyLimiter`) -> handles `NotificationService.NotificationRaised` by calling `NotificationDispatcher`.
+  - `NotificationDispatcher` routes alerts by `NotificationMode` (`Banner`, `NativeToast`, or `Silent`).
+- **HTTP DelegatingHandler Chain (Decorator / Chain of Responsibility)**:
+  - The Azure DevOps `HttpClient` chains `AzdoAuthDelegatingHandler` -> `ResilientHttpDelegatingHandler` -> `SocketsHttpHandler` (`PooledConnectionLifetime = 2m`, `AllowAutoRedirect = false`).
+  - `CachingAzdoTokenProvider` wraps `AzureCliTokenProvider` with a `SemaphoreSlim` single-flight cache; `AzdoAuthDelegatingHandler` attaches the bearer token, forces refresh on 401, and updates `IAuthStateTracker`.
+  - `ResilientHttpDelegatingHandler` handles transient HTTP retries and `Retry-After` parsing (`RetryAfterParser`).
+  - AI Triage and Claude Retarget suggestion services use **separate** `HttpClient` instances (`Timeout = InfiniteTimeSpan`) so Azure DevOps auth headers are never leaked to external AI endpoints.
+- **Recovery & Health Coordinators**:
+  - `AuthRecoveryCoordinator` (`IHostedService`) listens to `IAuthStateTracker.AuthStateChanged` and tray `RunAzLoginRequested` to launch `az login` and recover auth state.
+  - `PowerAndNetworkRecoveryService` (`IHostedService`) listens to `ISystemPowerAndNetworkEvents` (sleep/resume, network changes) to trigger recovery polls.
+  - `PollingBackoffState` + `PollingHealthCoordinator` (`IPollingHealthReporter`) manage exponential backoff and surface health status to the tray.
+- **Shared AI Transports & Deterministic Fallbacks**:
+  - Both Triage (`OpenAiCompatibleTriageClassifier`) and Claude Retarget (`OpenAiCompatibleClaudeRetargetSuggestionService`) reuse `AiChatCompletionTransport` (HTTP: `Local`, `OpenAi`, `Anthropic`) and `CliTriageProcessTransport` (CLI: `ClaudeCli`, `CodexCli`, `CustomCli`).
+  - Parsers are isolated (`TriageResponseParser`, `ClaudeRetargetResponseParser`), and retargeting falls back cleanly via `ClaudeRetargetFallbackBuilder` when AI is unavailable.
+- **Atomic, Corrupt-Tolerant JSON Persistence**:
+  - All local files live under `%LOCALAPPDATA%\addor\` via `AppPaths` (`config.json`, `seen-mentions.json`, `workitem-assignments.json`, `notifications.json`, `logs/`).
+  - All four JSON stores (`JsonConfigService`, `JsonNotificationStateStore`, `JsonSeenMentionStore`, `JsonWorkItemAssignmentStateStore`) use thread-safe locking, atomic temp-file + `File.Move` writes, and corrupt-file backup/recovery. Follow this pattern for any new file store.
+- **MVVM & UI Thread Marshaling**:
+  - ViewModels live in `Addor.Core` and implement `INotifyPropertyChanged` directly without heavy MVVM frameworks.
+  - Marshal cross-thread UI state changes through `IUiThreadDispatcher` (`WpfUiThreadDispatcher` at runtime, `SynchronousUiThreadDispatcher` in tests).
+  - `ThemeService` reacts to `IConfigService.ConfigChanged` and `ISystemThemeProvider.SystemThemeChanged` and updates WPF resource dictionaries via `IWpfThemeApplicator`.
+- **Structured Logging & Redaction**:
+  - `StructuredFileLoggerProvider` writes rolling JSONL logs to `%LOCALAPPDATA%\addor\logs\` and scrubs tokens/secrets via `LogSecretRedactor`. Use `ILogger<T>` (with `NullLogger<T>.Instance` fallback when optional in constructors).
+
+### Testing Conventions
+
+- Uses **xUnit** with **no third-party mocking library** — write small, explicit hand-rolled fakes/stubs (e.g., fake `HttpMessageHandler`, `FakeTimeProvider` / `TimeProvider`, `SynchronousUiThreadDispatcher`).
+- Place pure logic, parser, poller, HTTP, config, and store tests in `tests/Addor.Core.Tests`; place WPF/tray/shell/packaging tests in `tests/Addor.Tests`.
+- Prefer deterministic tests using injected `TimeProvider`, temp directories for JSON stores, and offline HTTP stubs (see `ComprehensiveOfflineSuiteTests.cs`).
+
 <!-- BEGIN BEADS INTEGRATION v:1 profile:minimal hash:1105d646 -->
 ## Beads Issue Tracker
 

@@ -444,12 +444,21 @@
                             </Border>
                         </StackPanel>
 
-                        <Button x:Name="MarkAllReadButton"
-                                Grid.Column="1"
-                                Content="Mark All Read"
-                                Style="{StaticResource HeaderActionButtonStyle}"
-                                IsEnabled="{Binding HasUnread}"
-                                Click="OnMarkAllReadClick" />
+                        <StackPanel Grid.Column="1"
+                                    Orientation="Horizontal"
+                                    VerticalAlignment="Center">
+                            <Button x:Name="MarkAllReadButton"
+                                    Content="Mark All Read"
+                                    Style="{StaticResource HeaderActionButtonStyle}"
+                                    IsEnabled="{Binding HasUnread}"
+                                    Click="OnMarkAllReadClick" />
+                            <Button x:Name="ExpandWorkspaceButton"
+                                    Content="Expand"
+                                    ToolTip="Open full Notification Workspace"
+                                    Margin="4,0,0,0"
+                                    Style="{StaticResource HeaderActionButtonStyle}"
+                                    Click="OnExpandWorkspaceClick" />
+                        </StackPanel>
                     </Grid>
 
                     <!-- Filter Tabs -->
@@ -685,7 +694,7 @@
                                                 <Button Grid.Row="1"
                                                         HorizontalAlignment="Right"
                                                         Content="Open Full View"
-                                                        Style="{StaticResource SecondaryCardActionButtonStyle}"
+                                                        Style="{StaticResource CardActionButtonStyle}"
                                                         FontSize="10.5"
                                                         Padding="7,2"
                                                         Margin="0,6,0,0"
@@ -722,7 +731,7 @@
                                             <Button x:Name="RetargetClaudeButton"
                                                     Content="Claude"
                                                     ToolTip="Re-target to a new Claude Code session"
-                                                    Style="{StaticResource SecondaryCardActionButtonStyle}"
+                                                    Style="{StaticResource CardActionButtonStyle}"
                                                     Margin="6,0,0,0"
                                                     Click="OnRetargetToClaudeClick" />
                                         </StackPanel>

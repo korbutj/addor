@@ -47,7 +47,7 @@ public sealed class MentionHistoryViewModel : INotifyPropertyChanged, IDisposabl
         TogglePeekCommand = new RelayCommand(ExecuteTogglePeekCommand, CanExecuteTogglePeekCommand);
 
         _lastUnreadCount = _notificationService.UnreadCount;
-        _lastTotalCount = _notificationService.Mentions.Count;
+        _lastTotalCount = TotalCount;
         _lastAiCount = AiCount;
         _lastH00manCount = H00manCount;
         RefreshFilteredMentions(notifyEmptyChanged: false);
@@ -87,13 +87,13 @@ public sealed class MentionHistoryViewModel : INotifyPropertyChanged, IDisposabl
 
     public bool IsH00manFilterSelected => _selectedFilter == MentionHistoryFilter.H00man;
 
-    public int TotalCount => _notificationService.Mentions.Count;
+    public int TotalCount => _notificationService.Mentions.Count(m => !m.IsArchived);
 
     public int UnreadCount => _notificationService.UnreadCount;
 
-    public int AiCount => _notificationService.Mentions.Count(m => m.TriageCategory == NotificationTriageCategory.Ai);
+    public int AiCount => _notificationService.Mentions.Count(m => !m.IsArchived && m.TriageCategory == NotificationTriageCategory.Ai);
 
-    public int H00manCount => _notificationService.Mentions.Count(m => m.TriageCategory == NotificationTriageCategory.H00man);
+    public int H00manCount => _notificationService.Mentions.Count(m => !m.IsArchived && m.TriageCategory == NotificationTriageCategory.H00man);
 
     public bool HasUnread => UnreadCount > 0;
 
@@ -242,7 +242,7 @@ public sealed class MentionHistoryViewModel : INotifyPropertyChanged, IDisposabl
 
     private void NotifyCountsIfChanged()
     {
-        var currentTotal = _notificationService.Mentions.Count;
+        var currentTotal = TotalCount;
         if (_lastTotalCount != currentTotal)
         {
             _lastTotalCount = currentTotal;
@@ -279,12 +279,13 @@ public sealed class MentionHistoryViewModel : INotifyPropertyChanged, IDisposabl
 
     private void RefreshFilteredMentions(bool notifyEmptyChanged = true)
     {
+        var activeMentions = _notificationService.Mentions.Where(m => !m.IsArchived);
         var desired = _selectedFilter switch
         {
-            MentionHistoryFilter.Unread => _notificationService.Mentions.Where(m => m.IsUnread).ToList(),
-            MentionHistoryFilter.Ai => _notificationService.Mentions.Where(m => m.TriageCategory == NotificationTriageCategory.Ai).ToList(),
-            MentionHistoryFilter.H00man => _notificationService.Mentions.Where(m => m.TriageCategory == NotificationTriageCategory.H00man).ToList(),
-            _ => _notificationService.Mentions.ToList()
+            MentionHistoryFilter.Unread => activeMentions.Where(m => m.IsUnread).ToList(),
+            MentionHistoryFilter.Ai => activeMentions.Where(m => m.TriageCategory == NotificationTriageCategory.Ai).ToList(),
+            MentionHistoryFilter.H00man => activeMentions.Where(m => m.TriageCategory == NotificationTriageCategory.H00man).ToList(),
+            _ => activeMentions.ToList()
         };
 
         var desiredSet = new HashSet<MentionNotificationViewModel>(desired);

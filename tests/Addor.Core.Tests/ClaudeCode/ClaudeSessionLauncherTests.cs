@@ -169,6 +169,82 @@ public sealed class ClaudeSessionLauncherTests : IDisposable
         }
     }
 
+    [Theory]
+    [InlineData(RetargetAgent.Claude, "claude", "claude-opus-5-5", "--model")]
+    [InlineData(RetargetAgent.Codex, "codex", "gpt-6.2-sol", "-m")]
+    public void Launch_WithAgentAndModel_PassesAgentSpecificModelFlagInPowerShellBootstrap(
+        RetargetAgent agent,
+        string expectedCli,
+        string model,
+        string expectedFlag)
+    {
+        var starter = new FakeTerminalProcessStarter("wt.exe", "pwsh.exe");
+        var launcher = new ClaudeSessionLauncher(starter, promptTempDirectory: _tempPromptDir);
+
+        var result = launcher.Launch(new ClaudeLaunchRequest(
+            @"C:\repos\addor",
+            "Investigate PR #42",
+            ClaudeTerminalPreference.WindowsTerminal,
+            Agent: agent,
+            Model: model));
+
+        Assert.True(result.Succeeded);
+        var started = Assert.Single(starter.StartedProcesses);
+        var match = Regex.Match(started.Arguments, @"-EncodedCommand\s+([A-Za-z0-9+/=]+)");
+        Assert.True(match.Success);
+
+        var decodedScript = Encoding.Unicode.GetString(Convert.FromBase64String(match.Groups[1].Value));
+        Assert.Contains($"& '{expectedCli}' '{expectedFlag}' '{model}' $p", decodedScript, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Launch_CodexWithoutPromptAndWithModel_PassesModelFlagInteractively()
+    {
+        var starter = new FakeTerminalProcessStarter("pwsh.exe");
+        var launcher = new ClaudeSessionLauncher(starter, promptTempDirectory: _tempPromptDir);
+
+        var result = launcher.Launch(new ClaudeLaunchRequest(
+            @"C:\repos\addor",
+            string.Empty,
+            ClaudeTerminalPreference.PowerShell,
+            ClaudeCliCommand: "codex-custom",
+            Agent: RetargetAgent.Codex,
+            Model: "gpt-6.1-terra"));
+
+        Assert.True(result.Succeeded);
+        var started = Assert.Single(starter.StartedProcesses);
+        var match = Regex.Match(started.Arguments, @"-EncodedCommand\s+([A-Za-z0-9+/=]+)");
+        Assert.True(match.Success);
+
+        var decoded = Encoding.Unicode.GetString(Convert.FromBase64String(match.Groups[1].Value));
+        Assert.Equal("& 'codex-custom' '-m' 'gpt-6.1-terra'", decoded);
+    }
+
+    [Fact]
+    public void Launch_CmdFallbackWithoutPowerShell_PassesAgentModelFlagAndOmitsWhenBlank()
+    {
+        var starter = new FakeTerminalProcessStarter("cmd.exe");
+        var launcher = new ClaudeSessionLauncher(starter, promptTempDirectory: _tempPromptDir);
+
+        var codexWithModel = launcher.Launch(new ClaudeLaunchRequest(
+            @"C:\repos\addor",
+            "Fix bug",
+            ClaudeTerminalPreference.Cmd,
+            Agent: RetargetAgent.Codex,
+            Model: "gpt-6-luna"));
+        Assert.True(codexWithModel.Succeeded);
+        Assert.Equal("/k \"codex\" -m \"gpt-6-luna\" \"Fix bug\"", starter.StartedProcesses[0].Arguments);
+
+        var claudeWithoutModel = launcher.Launch(new ClaudeLaunchRequest(
+            @"C:\repos\addor",
+            "Fix bug",
+            ClaudeTerminalPreference.Cmd,
+            Agent: RetargetAgent.Claude,
+            Model: "   "));
+        Assert.True(claudeWithoutModel.Succeeded);
+        Assert.Equal("/k \"claude\" \"Fix bug\"", starter.StartedProcesses[1].Arguments);
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_tempPromptDir))

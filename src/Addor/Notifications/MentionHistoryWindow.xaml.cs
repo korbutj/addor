@@ -27,16 +27,23 @@ public partial class MentionHistoryWindow : Window
 {
     private readonly MentionHistoryViewModel _viewModel;
     private readonly IClaudeRetargetDialogService? _retargetDialogService;
+    private readonly Action<MentionHistoryFilter>? _onExpandToWorkspace;
     private bool _isClosing;
 
     public MentionHistoryWindow(
         MentionHistoryViewModel viewModel,
-        IClaudeRetargetDialogService? retargetDialogService = null)
+        IClaudeRetargetDialogService? retargetDialogService = null,
+        Action<MentionHistoryFilter>? onExpandToWorkspace = null)
     {
         _viewModel = viewModel ?? throw new ArgumentNullException(nameof(viewModel));
         _retargetDialogService = retargetDialogService;
+        _onExpandToWorkspace = onExpandToWorkspace;
 
         InitializeComponent();
+
+        ExpandWorkspaceButton.Visibility = _onExpandToWorkspace is not null
+            ? System.Windows.Visibility.Visible
+            : System.Windows.Visibility.Collapsed;
 
         DataContext = _viewModel;
         Deactivated += OnWindowDeactivated;
@@ -67,6 +74,22 @@ public partial class MentionHistoryWindow : Window
     private void OnMarkAllReadClick(object sender, RoutedEventArgs e)
     {
         _viewModel.MarkAllRead();
+    }
+
+    private void OnExpandWorkspaceClick(object sender, RoutedEventArgs e)
+    {
+        if (_onExpandToWorkspace is null)
+        {
+            return;
+        }
+
+        var activeFilter = _viewModel.SelectedFilter;
+        _onExpandToWorkspace(activeFilter);
+        if (!_isClosing)
+        {
+            _isClosing = true;
+            Close();
+        }
     }
 
     private void OnOpenMentionClick(object sender, RoutedEventArgs e)

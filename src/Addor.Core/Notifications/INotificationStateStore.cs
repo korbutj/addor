@@ -1,7 +1,9 @@
+using System.Text.Json.Serialization;
+
 namespace Addor.Core.Notifications;
 
 /// <summary>
-/// Persistence DTO representing a mention notification and its read/opened/dismissed/snooze state.
+/// Persistence DTO representing a mention notification and its read/opened/dismissed/snooze/archive state.
 /// </summary>
 public sealed record NotificationStateEntry
 {
@@ -10,6 +12,8 @@ public sealed record NotificationStateEntry
     public required NotificationSourceKind SourceKind { get; init; }
 
     public NotificationTriageCategory TriageCategory { get; init; } = NotificationTriageCategory.Unknown;
+
+    public NotificationPriority Priority { get; init; } = NotificationPriority.Unknown;
 
     public IReadOnlyList<string> Tags { get; init; } = [];
 
@@ -42,6 +46,11 @@ public sealed record NotificationStateEntry
     public DateTimeOffset? DismissedAtUtc { get; init; }
 
     public DateTimeOffset? SnoozedUntilUtc { get; init; }
+
+    public DateTimeOffset? ArchivedAtUtc { get; init; }
+
+    [JsonIgnore]
+    public bool IsArchived => ArchivedAtUtc.HasValue;
 }
 
 /// <summary>

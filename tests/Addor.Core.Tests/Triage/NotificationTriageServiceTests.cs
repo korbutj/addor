@@ -157,6 +157,51 @@ public sealed class NotificationTriageServiceTests
     }
 
     [Fact]
+    public async Task RetriageAllAsync_PropagatesPriorityToNotificationServiceAndPersistedStore()
+    {
+        var store = new InMemoryStateStore();
+        using var notificationService = CreateNotificationService(store);
+        notificationService.AddMentions([
+            CreateNotification("pr-1", NotificationSourceKind.PullRequest, "Fix typo", NotificationTriageCategory.Unknown),
+            CreateNotification("wi-1", NotificationSourceKind.WorkItem, "Critical outage", NotificationTriageCategory.Unknown)
+        ]);
+
+        var configService = new StubConfigService(new AppConfig
+        {
+            TriageEndpointUrl = "http://localhost:11434/v1",
+            TriageModelName = "qwen3:8b",
+            TriageTimeoutSeconds = 8,
+            TriageFallbackCategory = NotificationTriageCategory.H00man
+        });
+
+        var classifier = new PriorityDelegateTriageClassifier((notification, _, _) =>
+            Task.FromResult(notification.SourceKind == NotificationSourceKind.PullRequest
+                ? new NotificationTriageResult(NotificationTriageCategory.Ai, ["Alice"], NotificationPriority.P3)
+                : new NotificationTriageResult(NotificationTriageCategory.H00man, ["Bob"], NotificationPriority.P0)));
+
+        using var triageService = new NotificationTriageService(
+            notificationService,
+            classifier,
+            configService,
+            new InlineDispatcher(),
+            NullLogger<NotificationTriageService>.Instance);
+
+        var result = await triageService.RetriageAllAsync();
+
+        Assert.Equal(2, result.UpdatedCount);
+        var prVm = notificationService.FindById("pr-1")!;
+        var wiVm = notificationService.FindById("wi-1")!;
+        Assert.Equal(NotificationPriority.P3, prVm.Priority);
+        Assert.True(prVm.IsMinorFix);
+        Assert.Equal(NotificationPriority.P0, wiVm.Priority);
+        Assert.False(wiVm.IsMinorFix);
+
+        var persisted = store.Load();
+        Assert.Equal(NotificationPriority.P3, persisted.Single(e => e.Id == "pr-1").Priority);
+        Assert.Equal(NotificationPriority.P0, persisted.Single(e => e.Id == "wi-1").Priority);
+    }
+
+    [Fact]
     public async Task SettingsViewModel_RetriageAllItemsAsync_UsesCurrentUiSettingsAndUpdatesStatus()
     {
         var store = new InMemoryStateStore();
@@ -330,6 +375,28 @@ public sealed class NotificationTriageServiceTests
         : INotificationTriageClassifier
     {
         public Task<NotificationTriageCategory> ClassifyAsync(
+            MentionNotification notification,
+            TriageEndpointSettings settings,
+            CancellationToken cancellationToken = default) =>
+            handler(notification, settings, cancellationToken);
+
+        public Task<TriageConnectionTestResult> TestConnectionAsync(
+            TriageEndpointSettings settings,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(new TriageConnectionTestResult(true, "OK"));
+    }
+
+    private sealed class PriorityDelegateTriageClassifier(
+        Func<MentionNotification, TriageEndpointSettings, CancellationToken, Task<NotificationTriageResult>> handler)
+        : INotificationTriageClassifier
+    {
+        public async Task<NotificationTriageCategory> ClassifyAsync(
+            MentionNotification notification,
+            TriageEndpointSettings settings,
+            CancellationToken cancellationToken = default) =>
+            (await handler(notification, settings, cancellationToken).ConfigureAwait(false)).Category;
+
+        public Task<NotificationTriageResult> ClassifyAndTagAsync(
             MentionNotification notification,
             TriageEndpointSettings settings,
             CancellationToken cancellationToken = default) =>

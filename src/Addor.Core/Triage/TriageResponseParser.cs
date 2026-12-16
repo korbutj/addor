@@ -73,7 +73,7 @@ public static partial class TriageResponseParser
     }
 
     /// <summary>
-    /// Parses a structured JSON (or fallback plain-text) triage response into a category and normalized tags.
+    /// Parses a structured JSON (or fallback plain-text) triage response into a category, priority, and normalized tags.
     /// </summary>
     public static NotificationTriageResult ParseTriageAndTags(
         string? rawContent,
@@ -81,13 +81,13 @@ public static partial class TriageResponseParser
     {
         if (string.IsNullOrWhiteSpace(rawContent))
         {
-            return new NotificationTriageResult(fallback, []);
+            return new NotificationTriageResult(fallback, [], NotificationPriority.Unknown);
         }
 
         var stripped = StripThinkBlocks(rawContent);
         if (string.IsNullOrWhiteSpace(stripped))
         {
-            return new NotificationTriageResult(fallback, []);
+            return new NotificationTriageResult(fallback, [], NotificationPriority.Unknown);
         }
 
         var withoutFences = StripCodeFences(stripped);
@@ -107,6 +107,14 @@ public static partial class TriageResponseParser
                         category = parsedCategory;
                     }
 
+                    var priority = NotificationPriority.Unknown;
+                    if (doc.RootElement.TryGetProperty("priority", out var priorityProp) &&
+                        priorityProp.ValueKind == JsonValueKind.String &&
+                        TryMatchPriority(CleanTokenWrapper(priorityProp.GetString() ?? string.Empty), out var parsedPriority))
+                    {
+                        priority = parsedPriority;
+                    }
+
                     var rawTags = new List<string>();
                     if (doc.RootElement.TryGetProperty("tags", out var tagsProp) &&
                         tagsProp.ValueKind == JsonValueKind.Array)
@@ -121,7 +129,10 @@ public static partial class TriageResponseParser
                         }
                     }
 
-                    return new NotificationTriageResult(category, NotificationTagExtractor.NormalizeTags(rawTags));
+                    return new NotificationTriageResult(
+                        category,
+                        NotificationTagExtractor.NormalizeTags(rawTags),
+                        priority);
                 }
             }
             catch (JsonException)
@@ -129,7 +140,7 @@ public static partial class TriageResponseParser
             }
         }
 
-        return new NotificationTriageResult(Parse(rawContent, fallback), []);
+        return new NotificationTriageResult(Parse(rawContent, fallback), [], NotificationPriority.Unknown);
     }
 
     internal static string StripCodeFences(string input)
@@ -209,6 +220,36 @@ public static partial class TriageResponseParser
         }
 
         category = default;
+        return false;
+    }
+
+    internal static bool TryMatchPriority(string value, out NotificationPriority priority)
+    {
+        if (string.Equals(value, "P0", StringComparison.OrdinalIgnoreCase))
+        {
+            priority = NotificationPriority.P0;
+            return true;
+        }
+
+        if (string.Equals(value, "P1", StringComparison.OrdinalIgnoreCase))
+        {
+            priority = NotificationPriority.P1;
+            return true;
+        }
+
+        if (string.Equals(value, "P2", StringComparison.OrdinalIgnoreCase))
+        {
+            priority = NotificationPriority.P2;
+            return true;
+        }
+
+        if (string.Equals(value, "P3", StringComparison.OrdinalIgnoreCase))
+        {
+            priority = NotificationPriority.P3;
+            return true;
+        }
+
+        priority = NotificationPriority.Unknown;
         return false;
     }
 

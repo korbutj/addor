@@ -91,6 +91,17 @@ public static class AppConfigValidator
 
         var normalizedTriageEndpointUrl = (config.TriageEndpointUrl ?? string.Empty).Trim().TrimEnd('/');
         var normalizedTriageModelName = (config.TriageModelName ?? string.Empty).Trim();
+        var normalizedTriageApiKey = string.IsNullOrWhiteSpace(config.TriageApiKey)
+            ? null
+            : config.TriageApiKey.Trim();
+        var normalizedTriageCliCommand = (config.TriageCliCommand ?? string.Empty).Trim();
+        var normalizedTriageCliArguments = (config.TriageCliArguments ?? string.Empty).Trim();
+        var normalizedTriageCliOutputDirectory = string.IsNullOrWhiteSpace(config.TriageCliOutputDirectory)
+            ? null
+            : NormalizeLocalPath(config.TriageCliOutputDirectory);
+        var normalizedTriageCliWorkingDirectory = string.IsNullOrWhiteSpace(config.TriageCliWorkingDirectory)
+            ? null
+            : NormalizeLocalPath(config.TriageCliWorkingDirectory);
 
         var normalizedMappings = new List<RepositoryMapping>();
         if (config.RepositoryMappings is not null)
@@ -115,6 +126,10 @@ public static class AppConfigValidator
             ? AppConfig.DefaultClaudeCliCommand
             : config.ClaudeCliCommand.Trim();
 
+        var normalizedCodexCliCommand = string.IsNullOrWhiteSpace(config.CodexCliCommand)
+            ? AppConfig.DefaultCodexCliCommand
+            : config.CodexCliCommand.Trim();
+
         return config with
         {
             OrganizationUrl = normalizedOrgUrl,
@@ -123,8 +138,14 @@ public static class AppConfigValidator
             CustomSoundPath = normalizedSoundPath,
             TriageEndpointUrl = normalizedTriageEndpointUrl,
             TriageModelName = normalizedTriageModelName,
+            TriageApiKey = normalizedTriageApiKey,
+            TriageCliCommand = normalizedTriageCliCommand,
+            TriageCliArguments = normalizedTriageCliArguments,
+            TriageCliOutputDirectory = normalizedTriageCliOutputDirectory,
+            TriageCliWorkingDirectory = normalizedTriageCliWorkingDirectory,
             RepositoryMappings = normalizedMappings.ToArray(),
-            ClaudeCliCommand = normalizedClaudeCliCommand
+            ClaudeCliCommand = normalizedClaudeCliCommand,
+            CodexCliCommand = normalizedCodexCliCommand
         };
     }
 
@@ -186,6 +207,20 @@ public static class AppConfigValidator
             }
         }
 
+        if (!Enum.IsDefined(normalized.TriageProvider))
+        {
+            errors.Add(new ConfigValidationError(
+                nameof(AppConfig.TriageProvider),
+                $"Invalid triage provider '{normalized.TriageProvider}'."));
+        }
+
+        if (!Enum.IsDefined(normalized.TriageCliOutputMode))
+        {
+            errors.Add(new ConfigValidationError(
+                nameof(AppConfig.TriageCliOutputMode),
+                $"Invalid CLI output mode '{normalized.TriageCliOutputMode}'."));
+        }
+
         if (normalized.TriageTimeoutSeconds < AppConfig.MinTriageTimeoutSeconds ||
             normalized.TriageTimeoutSeconds > AppConfig.MaxTriageTimeoutSeconds)
         {
@@ -201,30 +236,103 @@ public static class AppConfigValidator
                 $"Invalid triage fallback category '{normalized.TriageFallbackCategory}'."));
         }
 
-        if (string.IsNullOrWhiteSpace(normalized.TriageEndpointUrl))
+        if (normalized.TriageProvider.IsHttpProvider())
         {
-            if (normalized.TriageEnabled)
+            if (string.IsNullOrWhiteSpace(normalized.TriageEndpointUrl))
+            {
+                if (normalized.TriageEnabled)
+                {
+                    errors.Add(new ConfigValidationError(
+                        nameof(AppConfig.TriageEndpointUrl),
+                        "Triage endpoint URL is required when AI triage is enabled."));
+                }
+            }
+            else if (!Uri.TryCreate(normalized.TriageEndpointUrl, UriKind.Absolute, out var triageUri) ||
+                     (!string.Equals(triageUri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase) &&
+                      !string.Equals(triageUri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)) ||
+                     string.IsNullOrWhiteSpace(triageUri.Host))
             {
                 errors.Add(new ConfigValidationError(
                     nameof(AppConfig.TriageEndpointUrl),
-                    "Triage endpoint URL is required when local AI triage is enabled."));
+                    "Triage endpoint URL must be a valid HTTP or HTTPS URL."));
+            }
+
+            if (normalized.TriageEnabled && string.IsNullOrWhiteSpace(normalized.TriageModelName))
+            {
+                errors.Add(new ConfigValidationError(
+                    nameof(AppConfig.TriageModelName),
+                    "Triage model name is required when AI triage is enabled."));
+            }
+
+            if (normalized.TriageEnabled &&
+                normalized.TriageProvider is TriageProvider.OpenAi or TriageProvider.Anthropic &&
+                string.IsNullOrWhiteSpace(normalized.TriageApiKey))
+            {
+                var providerLabel = normalized.TriageProvider == TriageProvider.Anthropic ? "Anthropic" : "OpenAI";
+                errors.Add(new ConfigValidationError(
+                    nameof(AppConfig.TriageApiKey),
+                    $"{providerLabel} API key is required when {providerLabel} AI triage is enabled."));
             }
         }
-        else if (!Uri.TryCreate(normalized.TriageEndpointUrl, UriKind.Absolute, out var triageUri) ||
-                 (!string.Equals(triageUri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase) &&
-                  !string.Equals(triageUri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)) ||
-                 string.IsNullOrWhiteSpace(triageUri.Host))
+        else if (normalized.TriageProvider.IsCliProvider())
         {
-            errors.Add(new ConfigValidationError(
-                nameof(AppConfig.TriageEndpointUrl),
-                "Triage endpoint URL must be a valid HTTP or HTTPS URL."));
-        }
+            if (string.IsNullOrWhiteSpace(normalized.TriageCliCommand))
+            {
+                if (normalized.TriageEnabled)
+                {
+                    errors.Add(new ConfigValidationError(
+                        nameof(AppConfig.TriageCliCommand),
+                        "CLI command is required when CLI AI triage is enabled."));
+                }
+            }
+            else if (normalized.TriageCliCommand.Any(char.IsControl) ||
+                     normalized.TriageCliCommand.IndexOfAny(Path.GetInvalidPathChars()) >= 0)
+            {
+                errors.Add(new ConfigValidationError(
+                    nameof(AppConfig.TriageCliCommand),
+                    "CLI command cannot contain invalid or control characters."));
+            }
 
-        if (normalized.TriageEnabled && string.IsNullOrWhiteSpace(normalized.TriageModelName))
-        {
-            errors.Add(new ConfigValidationError(
-                nameof(AppConfig.TriageModelName),
-                "Triage model name is required when local AI triage is enabled."));
+            if (normalized.TriageEnabled &&
+                normalized.TriageCliArguments.Contains("{model}", StringComparison.OrdinalIgnoreCase) &&
+                string.IsNullOrWhiteSpace(normalized.TriageModelName))
+            {
+                errors.Add(new ConfigValidationError(
+                    nameof(AppConfig.TriageModelName),
+                    "Model name is required when CLI arguments reference {model}."));
+            }
+
+            if (normalized.TriageCliOutputDirectory is not null)
+            {
+                if (normalized.TriageCliOutputDirectory.IndexOfAny(Path.GetInvalidPathChars()) >= 0)
+                {
+                    errors.Add(new ConfigValidationError(
+                        nameof(AppConfig.TriageCliOutputDirectory),
+                        "Markdown output folder contains invalid path characters."));
+                }
+                else if (!Path.IsPathFullyQualified(normalized.TriageCliOutputDirectory))
+                {
+                    errors.Add(new ConfigValidationError(
+                        nameof(AppConfig.TriageCliOutputDirectory),
+                        "Markdown output folder must be a fully qualified path."));
+                }
+            }
+
+            if (normalized.TriageCliWorkingDirectory is not null)
+            {
+                if (normalized.TriageCliWorkingDirectory.IndexOfAny(Path.GetInvalidPathChars()) >= 0)
+                {
+                    errors.Add(new ConfigValidationError(
+                        nameof(AppConfig.TriageCliWorkingDirectory),
+                        "Starting directory contains invalid path characters."));
+                }
+                else if (!Path.IsPathFullyQualified(normalized.TriageCliWorkingDirectory))
+                {
+                    errors.Add(new ConfigValidationError(
+                        nameof(AppConfig.TriageCliWorkingDirectory),
+                        "Starting directory must be a fully qualified path."));
+                }
+            }
         }
 
         if (!Enum.IsDefined(normalized.ClaudeTerminalPreference))
@@ -234,6 +342,13 @@ public static class AppConfigValidator
                 $"Invalid Claude terminal preference '{normalized.ClaudeTerminalPreference}'."));
         }
 
+        if (!Enum.IsDefined(normalized.DefaultRetargetAgent))
+        {
+            errors.Add(new ConfigValidationError(
+                nameof(AppConfig.DefaultRetargetAgent),
+                $"Invalid default re-target agent '{normalized.DefaultRetargetAgent}'."));
+        }
+
         if (string.IsNullOrWhiteSpace(normalized.ClaudeCliCommand) ||
             normalized.ClaudeCliCommand.Any(char.IsControl) ||
             normalized.ClaudeCliCommand.IndexOfAny(Path.GetInvalidPathChars()) >= 0)
@@ -241,6 +356,15 @@ public static class AppConfigValidator
             errors.Add(new ConfigValidationError(
                 nameof(AppConfig.ClaudeCliCommand),
                 "Claude CLI command must be non-empty and cannot contain invalid or control characters."));
+        }
+
+        if (string.IsNullOrWhiteSpace(normalized.CodexCliCommand) ||
+            normalized.CodexCliCommand.Any(char.IsControl) ||
+            normalized.CodexCliCommand.IndexOfAny(Path.GetInvalidPathChars()) >= 0)
+        {
+            errors.Add(new ConfigValidationError(
+                nameof(AppConfig.CodexCliCommand),
+                "Codex CLI command must be non-empty and cannot contain invalid or control characters."));
         }
 
         var invalidPathChars = Path.GetInvalidPathChars();

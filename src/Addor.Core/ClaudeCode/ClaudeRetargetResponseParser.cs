@@ -16,12 +16,26 @@ public static class ClaudeRetargetResponseParser
         IReadOnlyList<RepositoryMapping> mappings)
     {
         ArgumentNullException.ThrowIfNull(notification);
+        return Parse(rawContent, [notification], mappings);
+    }
+
+    public static ClaudeRetargetSuggestion Parse(
+        string? rawContent,
+        IReadOnlyList<MentionNotification> notifications,
+        IReadOnlyList<RepositoryMapping> mappings)
+    {
+        ArgumentNullException.ThrowIfNull(notifications);
+        if (notifications.Count == 0)
+        {
+            throw new ArgumentException("At least one notification is required.", nameof(notifications));
+        }
+
         ArgumentNullException.ThrowIfNull(mappings);
 
         if (string.IsNullOrWhiteSpace(rawContent))
         {
             return ClaudeRetargetFallbackBuilder.BuildFallback(
-                notification,
+                notifications,
                 mappings,
                 "Local AI returned an empty response.");
         }
@@ -30,7 +44,7 @@ public static class ClaudeRetargetResponseParser
         if (string.IsNullOrWhiteSpace(stripped))
         {
             return ClaudeRetargetFallbackBuilder.BuildFallback(
-                notification,
+                notifications,
                 mappings,
                 "Local AI returned an empty response.");
         }
@@ -40,7 +54,7 @@ public static class ClaudeRetargetResponseParser
         if (jsonCandidate is null)
         {
             return ClaudeRetargetFallbackBuilder.BuildFallback(
-                notification,
+                notifications,
                 mappings,
                 "Local AI response did not contain a valid JSON object.");
         }
@@ -51,7 +65,7 @@ public static class ClaudeRetargetResponseParser
             if (doc.RootElement.ValueKind != JsonValueKind.Object)
             {
                 return ClaudeRetargetFallbackBuilder.BuildFallback(
-                    notification,
+                    notifications,
                     mappings,
                     "Local AI response was not a JSON object.");
             }
@@ -91,7 +105,14 @@ public static class ClaudeRetargetResponseParser
                 }
             }
 
-            var finalPrompt = promptText ?? ClaudeRetargetFallbackBuilder.BuildPrompt(notification);
+            RetargetModelLevel? modelLevel = null;
+            if (doc.RootElement.TryGetProperty("modelLevel", out var modelLevelProp) &&
+                modelLevelProp.ValueKind == JsonValueKind.String)
+            {
+                modelLevel = ParseModelLevel(modelLevelProp.GetString());
+            }
+
+            var finalPrompt = promptText ?? ClaudeRetargetFallbackBuilder.BuildPrompt(notifications);
 
             return new ClaudeRetargetSuggestion(
                 SuggestedRepositoryName: matchedRepo?.Name,
@@ -99,14 +120,31 @@ public static class ClaudeRetargetResponseParser
                 SuggestedPrompt: finalPrompt,
                 Reasoning: reasoning,
                 UsedAi: true,
-                FallbackReason: null);
+                FallbackReason: null,
+                SuggestedModelLevel: modelLevel);
         }
         catch (JsonException)
         {
             return ClaudeRetargetFallbackBuilder.BuildFallback(
-                notification,
+                notifications,
                 mappings,
                 "Local AI returned invalid JSON.");
         }
+    }
+
+    internal static RetargetModelLevel? ParseModelLevel(string? rawLevel)
+    {
+        if (string.IsNullOrWhiteSpace(rawLevel))
+        {
+            return null;
+        }
+
+        return rawLevel.Trim().ToLowerInvariant() switch
+        {
+            "low" or "luna" or "haiku" => RetargetModelLevel.Low,
+            "mid" or "medium" or "terra" or "sonnet" => RetargetModelLevel.Mid,
+            "high" or "sol" or "opus" => RetargetModelLevel.High,
+            _ => null
+        };
     }
 }

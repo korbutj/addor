@@ -3,7 +3,7 @@ using System.ComponentModel;
 namespace Addor.Core.Notifications;
 
 /// <summary>
-/// View-model for a single corner alert banner displaying a mention notification and its actions.
+/// View-model for a single corner alert banner displaying one or more grouped mention notifications and their actions.
 /// </summary>
 public sealed class AlertBannerViewModel : INotifyPropertyChanged
 {
@@ -13,7 +13,14 @@ public sealed class AlertBannerViewModel : INotifyPropertyChanged
     private readonly Action<string, bool>? _onPeekToggled;
     private readonly Action<string>? _onRetargetToClaude;
 
-    private string _relativeTimestamp;
+    private readonly List<MentionNotificationViewModel> _mentions = [];
+    private MentionNotificationViewModel _fallbackMention;
+    private int _selectedCommentIndex;
+    private DateTimeOffset _lastNowUtc;
+    private string _previewText = string.Empty;
+    private string _fullMessage = string.Empty;
+    private bool _hasPeekableMessage;
+    private string _relativeTimestamp = string.Empty;
     private int _queuedOverflowCount;
 
     public AlertBannerViewModel(
@@ -24,23 +31,57 @@ public sealed class AlertBannerViewModel : INotifyPropertyChanged
         Action<string, TimeSpan>? onSnooze = null,
         Action<string, bool>? onPeekToggled = null,
         Action<string>? onRetargetToClaude = null)
+        : this(
+            [mention ?? throw new ArgumentNullException(nameof(mention))],
+            nowUtc,
+            onOpen,
+            onDismiss,
+            onSnooze,
+            onPeekToggled,
+            onRetargetToClaude)
     {
-        Mention = mention ?? throw new ArgumentNullException(nameof(mention));
+    }
+
+    public AlertBannerViewModel(
+        IEnumerable<MentionNotificationViewModel> mentions,
+        DateTimeOffset nowUtc,
+        Action<string>? onOpen = null,
+        Action<string>? onDismiss = null,
+        Action<string, TimeSpan>? onSnooze = null,
+        Action<string, bool>? onPeekToggled = null,
+        Action<string>? onRetargetToClaude = null)
+    {
+        ArgumentNullException.ThrowIfNull(mentions);
+
+        var seenIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in mentions)
+        {
+            if (item is null || string.IsNullOrWhiteSpace(item.Id))
+            {
+                continue;
+            }
+
+            if (seenIds.Add(item.Id.Trim()))
+            {
+                _mentions.Add(item);
+            }
+        }
+
+        if (_mentions.Count == 0)
+        {
+            throw new ArgumentException("At least one valid notification is required.", nameof(mentions));
+        }
+
+        _fallbackMention = _mentions[0];
+        _selectedCommentIndex = 0;
+        _lastNowUtc = nowUtc;
         _onOpen = onOpen;
         _onDismiss = onDismiss;
         _onSnooze = onSnooze;
         _onPeekToggled = onPeekToggled;
         _onRetargetToClaude = onRetargetToClaude;
 
-        PreviewText = AlertBannerLayoutCalculator.SanitizePreview(mention.Snippet);
-        FullMessage = string.IsNullOrWhiteSpace(mention.FullMessage)
-            ? string.Empty
-            : mention.FullMessage.Trim();
-        HasPeekableMessage = !string.IsNullOrWhiteSpace(FullMessage)
-            && (FullMessage.Contains('\n')
-                || FullMessage.Contains('\r')
-                || !string.Equals(FullMessage, PreviewText, StringComparison.Ordinal));
-        _relativeTimestamp = AlertBannerLayoutCalculator.FormatRelativeTimestamp(mention.MentionedAtUtc, nowUtc);
+        RecomputeSelectedCommentFields();
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -53,7 +94,23 @@ public sealed class AlertBannerViewModel : INotifyPropertyChanged
 
     public event EventHandler<bool>? PeekExpandedChanged;
 
-    public MentionNotificationViewModel Mention { get; }
+    public IReadOnlyList<MentionNotificationViewModel> Mentions => _mentions;
+
+    public MentionNotificationViewModel Mention =>
+        _mentions.Count > 0 ? _mentions[_selectedCommentIndex] : _fallbackMention;
+
+    public bool IsGrouped => _mentions.Count > 1;
+
+    public int TotalCommentCount => _mentions.Count;
+
+    public int SelectedCommentIndex => _selectedCommentIndex;
+
+    public string PositionLabel =>
+        _mentions.Count == 0 ? "0 / 0" : $"{_selectedCommentIndex + 1} / {_mentions.Count}";
+
+    public bool CanGoPrevious => _mentions.Count > 1 && _selectedCommentIndex > 0;
+
+    public bool CanGoNext => _mentions.Count > 1 && _selectedCommentIndex < _mentions.Count - 1;
 
     public string Id => Mention.Id;
 
@@ -77,11 +134,11 @@ public sealed class AlertBannerViewModel : INotifyPropertyChanged
 
     public string AuthorDisplayName => Mention.AuthorDisplayName;
 
-    public string PreviewText { get; }
+    public string PreviewText => _previewText;
 
-    public string FullMessage { get; }
+    public string FullMessage => _fullMessage;
 
-    public bool HasPeekableMessage { get; }
+    public bool HasPeekableMessage => _hasPeekableMessage;
 
     public bool IsPeekExpanded { get; private set; }
 
@@ -96,6 +153,151 @@ public sealed class AlertBannerViewModel : INotifyPropertyChanged
     public string OverflowText => _queuedOverflowCount > 0
         ? $"+{_queuedOverflowCount} more queued"
         : string.Empty;
+
+    public bool ContainsMention(string mentionId)
+    {
+        if (string.IsNullOrWhiteSpace(mentionId))
+        {
+            return false;
+        }
+
+        var normalized = mentionId.Trim();
+        return _mentions.Any(m => string.Equals(m.Id.Trim(), normalized, StringComparison.OrdinalIgnoreCase));
+    }
+
+    public void NextComment()
+    {
+        if (CanGoNext)
+        {
+            SelectComment(_selectedCommentIndex + 1);
+        }
+    }
+
+    public void PreviousComment()
+    {
+        if (CanGoPrevious)
+        {
+            SelectComment(_selectedCommentIndex - 1);
+        }
+    }
+
+    public void SelectComment(int index)
+    {
+        if (index < 0 || index >= _mentions.Count)
+        {
+            throw new ArgumentOutOfRangeException(nameof(index), index, "Comment index is out of range.");
+        }
+
+        if (index == _selectedCommentIndex)
+        {
+            return;
+        }
+
+        _selectedCommentIndex = index;
+        _fallbackMention = _mentions[index];
+        RecomputeSelectedCommentFields();
+
+        if (IsPeekExpanded && !_hasPeekableMessage)
+        {
+            SetPeekExpanded(false);
+        }
+
+        RaiseSelectedCommentAndNavigationChanged();
+    }
+
+    public int MergeNotifications(IEnumerable<MentionNotificationViewModel> notifications, DateTimeOffset? nowUtc = null)
+    {
+        ArgumentNullException.ThrowIfNull(notifications);
+
+        var existingIds = new HashSet<string>(
+            _mentions.Select(m => m.Id.Trim()),
+            StringComparer.OrdinalIgnoreCase);
+
+        var addedCount = 0;
+        foreach (var item in notifications)
+        {
+            if (item is null || string.IsNullOrWhiteSpace(item.Id))
+            {
+                continue;
+            }
+
+            if (existingIds.Add(item.Id.Trim()))
+            {
+                _mentions.Add(item);
+                addedCount++;
+            }
+        }
+
+        if (nowUtc.HasValue)
+        {
+            RefreshTimestamp(nowUtc.Value);
+        }
+
+        if (addedCount > 0)
+        {
+            RaiseGroupStructureChanged();
+        }
+
+        return addedCount;
+    }
+
+    public bool RemoveNotification(string mentionId)
+    {
+        if (string.IsNullOrWhiteSpace(mentionId))
+        {
+            return false;
+        }
+
+        var normalized = mentionId.Trim();
+        var removedIndex = _mentions.FindIndex(
+            m => string.Equals(m.Id.Trim(), normalized, StringComparison.OrdinalIgnoreCase));
+        if (removedIndex < 0)
+        {
+            return false;
+        }
+
+        _mentions.RemoveAt(removedIndex);
+
+        if (_mentions.Count == 0)
+        {
+            _selectedCommentIndex = 0;
+            if (IsPeekExpanded)
+            {
+                SetPeekExpanded(false);
+            }
+
+            RaiseGroupStructureChanged();
+            OnPropertyChanged(nameof(SelectedCommentIndex));
+            return true;
+        }
+
+        if (removedIndex < _selectedCommentIndex)
+        {
+            _selectedCommentIndex--;
+            RaiseGroupStructureChanged();
+            OnPropertyChanged(nameof(SelectedCommentIndex));
+            return true;
+        }
+
+        if (removedIndex == _selectedCommentIndex)
+        {
+            _selectedCommentIndex = Math.Min(_selectedCommentIndex, _mentions.Count - 1);
+            _fallbackMention = _mentions[_selectedCommentIndex];
+            RecomputeSelectedCommentFields();
+
+            if (IsPeekExpanded && !_hasPeekableMessage)
+            {
+                SetPeekExpanded(false);
+            }
+
+            RaiseGroupStructureChanged();
+            RaiseSelectedCommentAndNavigationChanged();
+            return true;
+        }
+
+        RaiseGroupStructureChanged();
+        return true;
+    }
 
     public void Open()
     {
@@ -137,7 +339,7 @@ public sealed class AlertBannerViewModel : INotifyPropertyChanged
 
     public void SetPeekExpanded(bool expanded)
     {
-        var target = expanded && HasPeekableMessage;
+        var target = expanded && _hasPeekableMessage;
         if (IsPeekExpanded == target)
         {
             return;
@@ -171,6 +373,7 @@ public sealed class AlertBannerViewModel : INotifyPropertyChanged
 
     public void RefreshTimestamp(DateTimeOffset nowUtc)
     {
+        _lastNowUtc = nowUtc;
         var formatted = AlertBannerLayoutCalculator.FormatRelativeTimestamp(Mention.MentionedAtUtc, nowUtc);
         if (string.Equals(_relativeTimestamp, formatted, StringComparison.Ordinal))
         {
@@ -178,6 +381,54 @@ public sealed class AlertBannerViewModel : INotifyPropertyChanged
         }
 
         _relativeTimestamp = formatted;
+        OnPropertyChanged(nameof(RelativeTimestamp));
+    }
+
+    private void RecomputeSelectedCommentFields()
+    {
+        var current = Mention;
+        _previewText = AlertBannerLayoutCalculator.SanitizePreview(current.Snippet);
+        _fullMessage = string.IsNullOrWhiteSpace(current.FullMessage)
+            ? string.Empty
+            : current.FullMessage.Trim();
+        _hasPeekableMessage = !string.IsNullOrWhiteSpace(_fullMessage)
+            && (_fullMessage.Contains('\n')
+                || _fullMessage.Contains('\r')
+                || !string.Equals(_fullMessage, _previewText, StringComparison.Ordinal));
+        _relativeTimestamp = AlertBannerLayoutCalculator.FormatRelativeTimestamp(current.MentionedAtUtc, _lastNowUtc);
+    }
+
+    private void RaiseGroupStructureChanged()
+    {
+        OnPropertyChanged(nameof(Mentions));
+        OnPropertyChanged(nameof(TotalCommentCount));
+        OnPropertyChanged(nameof(IsGrouped));
+        OnPropertyChanged(nameof(PositionLabel));
+        OnPropertyChanged(nameof(CanGoPrevious));
+        OnPropertyChanged(nameof(CanGoNext));
+    }
+
+    private void RaiseSelectedCommentAndNavigationChanged()
+    {
+        OnPropertyChanged(nameof(SelectedCommentIndex));
+        OnPropertyChanged(nameof(PositionLabel));
+        OnPropertyChanged(nameof(CanGoPrevious));
+        OnPropertyChanged(nameof(CanGoNext));
+        OnPropertyChanged(nameof(Mention));
+        OnPropertyChanged(nameof(Id));
+        OnPropertyChanged(nameof(SourceKind));
+        OnPropertyChanged(nameof(SourceBadgeText));
+        OnPropertyChanged(nameof(TriageCategory));
+        OnPropertyChanged(nameof(HasTriageCategory));
+        OnPropertyChanged(nameof(TriageBadgeText));
+        OnPropertyChanged(nameof(Tags));
+        OnPropertyChanged(nameof(HasTags));
+        OnPropertyChanged(nameof(ItemReference));
+        OnPropertyChanged(nameof(Title));
+        OnPropertyChanged(nameof(AuthorDisplayName));
+        OnPropertyChanged(nameof(PreviewText));
+        OnPropertyChanged(nameof(FullMessage));
+        OnPropertyChanged(nameof(HasPeekableMessage));
         OnPropertyChanged(nameof(RelativeTimestamp));
     }
 

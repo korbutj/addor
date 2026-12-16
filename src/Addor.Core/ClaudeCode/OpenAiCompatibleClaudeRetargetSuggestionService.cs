@@ -1,8 +1,6 @@
 using System.Net.Http;
-using System.Net.Http.Headers;
 using System.Text;
-using System.Text.Json;
-using System.Text.Json.Serialization;
+using Addor.Core.Auth;
 using Addor.Core.Configuration;
 using Addor.Core.Notifications;
 using Addor.Core.Triage;
@@ -12,82 +10,113 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Addor.Core.ClaudeCode;
 
 /// <summary>
-/// Queries the configured OpenAI-compatible local Qwen endpoint to suggest a repository and starter prompt.
+/// Queries the configured AI triage endpoint (Local, OpenAI, or Anthropic) to suggest a repository and starter prompt.
 /// </summary>
 public sealed class OpenAiCompatibleClaudeRetargetSuggestionService : IClaudeRetargetSuggestionService
 {
     private const int SuggestMaxTokens = 512;
+    private const int BatchSuggestMaxTokens = 1024;
+    internal const int MaxBatchTotalChars = 12000;
     private const double SuggestTemperature = 0.2;
 
     public const string SystemPrompt =
         """
-        You help route Azure DevOps notifications to a local Claude Code CLI session.
-        Given a notification and a list of configured repositories (name and description), select the single best matching repository and draft a concise, actionable starter prompt for Claude Code.
+        You help route Azure DevOps notifications to a local coding agent CLI session (Claude Code or Codex).
+        Given a notification and a list of configured repositories (name and description), select the single best matching repository, draft a concise, actionable starter prompt, and recommend a preferred model level.
 
         Rules:
         - Pick "repository" ONLY from the provided repository names (exact name), or null if none matches or the list is empty.
-        - Draft "prompt" as a clear, self-contained instruction for Claude Code referencing the notification's task/PR/work item details and link.
-        - Include a brief 1-sentence "reasoning" explaining the repository match (or why none matched).
+        - Draft "prompt" as a clear, self-contained instruction for the coding agent referencing the notification's task/PR/work item details and link.
+        - Pick "modelLevel" as one of:
+          - "low": simple, mechanical, or quick tasks (e.g., typo fix, minor doc/comment tweak, straightforward config change).
+          - "mid": standard bug fixes, PR feedback, or moderate single-feature changes.
+          - "high": complex, architectural, security-sensitive, or multi-component investigations/changes.
+        - Include a brief 1-sentence "reasoning" explaining the repository match (or why none matched) and model level choice.
+        - When "Current Draft" and "User Extra Instructions" are provided, honor the user's extra instructions — including overriding "repository", adjusting "modelLevel", or refining/rewriting the current starter "prompt" when requested.
         - Respond with ONLY a valid JSON object and nothing else:
-          {"repository":"<name or null>","prompt":"<starter prompt>","reasoning":"<brief reason>"}
+          {"repository":"<name or null>","prompt":"<starter prompt>","modelLevel":"low|mid|high","reasoning":"<brief reason>"}
         """;
 
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase
-    };
+    public const string BatchSystemPrompt =
+        """
+        You help route a batch of Azure DevOps notifications/comments to a single local coding agent CLI session (Claude Code or Codex).
+        Given the shared item context, a numbered list of selected comments/notifications, and a list of configured repositories (name and description), select the single best matching repository, consolidate all numbered comments into a single actionable starter prompt, and recommend one unified model level.
+
+        Rules:
+        - Pick "repository" ONLY from the provided repository names (exact name), or null if none matches or the list is empty.
+        - Draft "prompt" as a clear, well-structured, self-contained instruction (e.g., a consolidated checklist) covering every numbered comment, referencing the task/PR/work item details and relevant links.
+        - Pick one unified "modelLevel" reflecting the overall complexity of addressing the batch as one of:
+          - "low": simple, mechanical, or quick tasks (e.g., typo fixes, minor doc/comment tweaks, straightforward config changes).
+          - "mid": standard bug fixes, PR feedback, or moderate single-feature changes.
+          - "high": complex, architectural, security-sensitive, or multi-component investigations/changes.
+        - Include a brief 1-sentence "reasoning" explaining the repository match (or why none matched) and unified model level choice.
+        - When "Current Draft" and "User Extra Instructions" are provided, honor the user's extra instructions — including overriding "repository", adjusting "modelLevel", or refining/rewriting the current starter "prompt" when requested.
+        - Respond with ONLY a valid JSON object and nothing else:
+          {"repository":"<name or null>","prompt":"<consolidated starter prompt>","modelLevel":"low|mid|high","reasoning":"<brief reason>"}
+        """;
 
     private readonly HttpClient _httpClient;
     private readonly IConfigService _configService;
+    private readonly IProcessRunner _processRunner;
     private readonly ILogger<OpenAiCompatibleClaudeRetargetSuggestionService> _logger;
 
     public OpenAiCompatibleClaudeRetargetSuggestionService(
         HttpClient httpClient,
         IConfigService configService,
-        ILogger<OpenAiCompatibleClaudeRetargetSuggestionService>? logger = null)
+        ILogger<OpenAiCompatibleClaudeRetargetSuggestionService>? logger = null,
+        IProcessRunner? processRunner = null)
     {
         ArgumentNullException.ThrowIfNull(httpClient);
         ArgumentNullException.ThrowIfNull(configService);
 
         _httpClient = httpClient;
         _configService = configService;
+        _processRunner = processRunner ?? new HiddenProcessRunner();
         _logger = logger ?? NullLogger<OpenAiCompatibleClaudeRetargetSuggestionService>.Instance;
     }
 
-    public async Task<ClaudeRetargetSuggestion> SuggestAsync(
+    public Task<ClaudeRetargetSuggestion> SuggestAsync(
         MentionNotification notification,
+        CancellationToken cancellationToken = default) =>
+        SuggestAsync(notification, regenerationContext: null, cancellationToken);
+
+    public Task<ClaudeRetargetSuggestion> SuggestAsync(
+        MentionNotification notification,
+        ClaudeRetargetRegenerationContext? regenerationContext,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(notification);
+        return SuggestAsync([notification], regenerationContext, cancellationToken);
+    }
+
+    public Task<ClaudeRetargetSuggestion> SuggestAsync(
+        IReadOnlyList<MentionNotification> notifications,
+        CancellationToken cancellationToken = default) =>
+        SuggestAsync(notifications, regenerationContext: null, cancellationToken);
+
+    public async Task<ClaudeRetargetSuggestion> SuggestAsync(
+        IReadOnlyList<MentionNotification> notifications,
+        ClaudeRetargetRegenerationContext? regenerationContext,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(notifications);
+        if (notifications.Count == 0)
+        {
+            throw new ArgumentException("At least one notification is required.", nameof(notifications));
+        }
+
         cancellationToken.ThrowIfCancellationRequested();
 
         var config = _configService.Current;
         var mappings = config.RepositoryMappings ?? [];
+        var providerLabel = AiChatCompletionTransport.GetProviderDisplayName(config.TriageProvider);
 
         if (!config.TriageEnabled)
         {
             return ClaudeRetargetFallbackBuilder.BuildFallback(
-                notification,
+                notifications,
                 mappings,
-                "Local AI triage is disabled in Settings; using deterministic suggestion.");
-        }
-
-        var requestUri = OpenAiCompatibleTriageClassifier.BuildChatCompletionsUri(config.TriageEndpointUrl);
-        if (requestUri is null)
-        {
-            return ClaudeRetargetFallbackBuilder.BuildFallback(
-                notification,
-                mappings,
-                "Local AI endpoint URL is not configured or invalid; using deterministic suggestion.");
-        }
-
-        var modelName = (config.TriageModelName ?? string.Empty).Trim();
-        if (string.IsNullOrWhiteSpace(modelName))
-        {
-            return ClaudeRetargetFallbackBuilder.BuildFallback(
-                notification,
-                mappings,
-                "Local AI model name is not configured; using deterministic suggestion.");
+                "AI triage is disabled in Settings; using deterministic suggestion.");
         }
 
         var timeout = TimeSpan.FromSeconds(Math.Clamp(
@@ -95,98 +124,87 @@ public sealed class OpenAiCompatibleClaudeRetargetSuggestionService : IClaudeRet
             AppConfig.MinTriageTimeoutSeconds,
             AppConfig.MaxTriageTimeoutSeconds));
 
-        var userPrompt = BuildUserPrompt(notification, mappings);
-        var payload = new ChatCompletionRequest(
-            Model: modelName,
-            Temperature: SuggestTemperature,
-            MaxTokens: SuggestMaxTokens,
-            Messages:
-            [
-                new ChatMessage("system", SystemPrompt),
-                new ChatMessage("user", userPrompt)
-            ]);
+        var isBatch = notifications.Count > 1;
+        var systemPrompt = isBatch ? BatchSystemPrompt : SystemPrompt;
+        var maxTokens = isBatch ? BatchSuggestMaxTokens : SuggestMaxTokens;
+        var userPrompt = isBatch
+            ? BuildBatchUserPrompt(notifications, mappings, regenerationContext)
+            : BuildUserPrompt(notifications[0], mappings, regenerationContext);
+        AiCompletionCallResult result;
 
-        var requestJson = JsonSerializer.Serialize(payload, JsonOptions);
-
-        using var timeoutCts = new CancellationTokenSource(timeout);
-        using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCts.Token);
-
-        try
+        if (config.TriageProvider.IsCliProvider())
         {
-            using var request = new HttpRequestMessage(HttpMethod.Post, requestUri)
+            result = await CliTriageProcessTransport.RunAsync(
+                _processRunner,
+                config.TriageProvider,
+                config.TriageCliCommand,
+                config.TriageCliArguments,
+                config.TriageCliOutputMode,
+                config.TriageCliOutputDirectory,
+                config.TriageModelName,
+                systemPrompt,
+                userPrompt,
+                timeout,
+                cancellationToken,
+                config.TriageCliWorkingDirectory).ConfigureAwait(false);
+        }
+        else
+        {
+            var requestUri = AiChatCompletionTransport.BuildRequestUri(config.TriageProvider, config.TriageEndpointUrl);
+            if (requestUri is null)
             {
-                Content = new StringContent(requestJson, Encoding.UTF8, "application/json")
-            };
-            request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
-
-            using var response = await _httpClient
-                .SendAsync(request, HttpCompletionOption.ResponseContentRead, linkedCts.Token)
-                .ConfigureAwait(false);
-
-            var responseBody = response.Content is null
-                ? string.Empty
-                : await response.Content.ReadAsStringAsync(linkedCts.Token).ConfigureAwait(false);
-
-            if (!response.IsSuccessStatusCode)
-            {
-                var statusCode = (int)response.StatusCode;
-                var reason = response.ReasonPhrase ?? response.StatusCode.ToString();
-                var errorMessage = $"Local AI endpoint returned HTTP {statusCode} ({reason}).";
-                _logger.LogWarning("Claude re-target suggestion failed for {NotificationId}: {Error}",
-                    notification.Id,
-                    errorMessage);
-                return ClaudeRetargetFallbackBuilder.BuildFallback(notification, mappings, errorMessage);
+                return ClaudeRetargetFallbackBuilder.BuildFallback(
+                    notifications,
+                    mappings,
+                    $"{providerLabel} endpoint URL is not configured or invalid; using deterministic suggestion.");
             }
 
-            if (!TryExtractMessageContent(responseBody, out var content))
+            var modelName = (config.TriageModelName ?? string.Empty).Trim();
+            if (string.IsNullOrWhiteSpace(modelName))
             {
-                const string shapeError = "Local AI endpoint returned an unexpected JSON response shape.";
-                _logger.LogWarning("Claude re-target suggestion failed for {NotificationId}: {Error}",
-                    notification.Id,
-                    shapeError);
-                return ClaudeRetargetFallbackBuilder.BuildFallback(notification, mappings, shapeError);
+                return ClaudeRetargetFallbackBuilder.BuildFallback(
+                    notifications,
+                    mappings,
+                    $"{providerLabel} model name is not configured; using deterministic suggestion.");
             }
 
-            return ClaudeRetargetResponseParser.Parse(content, notification, mappings);
+            result = await AiChatCompletionTransport.SendAsync(
+                _httpClient,
+                config.TriageProvider,
+                requestUri,
+                config.TriageApiKey,
+                modelName,
+                systemPrompt,
+                userPrompt,
+                SuggestTemperature,
+                maxTokens,
+                timeout,
+                cancellationToken).ConfigureAwait(false);
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+
+        if (!result.Succeeded)
         {
-            throw;
+            var errorMessage = $"{providerLabel} suggestion failed: {result.ErrorMessage}";
+            _logger.LogWarning("Claude re-target suggestion failed for {NotificationId} (count={Count}): {Error}",
+                notifications[0].Id,
+                notifications.Count,
+                errorMessage);
+            return ClaudeRetargetFallbackBuilder.BuildFallback(notifications, mappings, errorMessage);
         }
-        catch (OperationCanceledException)
-        {
-            var timeoutMessage = $"Local AI request timed out after {timeout.TotalSeconds:0.#}s.";
-            _logger.LogWarning("Claude re-target suggestion timed out for {NotificationId}: {Error}",
-                notification.Id,
-                timeoutMessage);
-            return ClaudeRetargetFallbackBuilder.BuildFallback(notification, mappings, timeoutMessage);
-        }
-        catch (HttpRequestException ex)
-        {
-            var networkError = $"Local AI network error: {ex.Message}";
-            _logger.LogWarning(ex, "Claude re-target suggestion network failure for {NotificationId}.", notification.Id);
-            return ClaudeRetargetFallbackBuilder.BuildFallback(notification, mappings, networkError);
-        }
-        catch (JsonException ex)
-        {
-            var jsonError = $"Local AI returned invalid JSON: {ex.Message}";
-            _logger.LogWarning(ex, "Claude re-target suggestion JSON failure for {NotificationId}.", notification.Id);
-            return ClaudeRetargetFallbackBuilder.BuildFallback(notification, mappings, jsonError);
-        }
+
+        return ClaudeRetargetResponseParser.Parse(result.Content, notifications, mappings);
     }
 
     internal static string BuildUserPrompt(
         MentionNotification notification,
-        IReadOnlyList<RepositoryMapping> mappings)
+        IReadOnlyList<RepositoryMapping> mappings,
+        ClaudeRetargetRegenerationContext? regenerationContext = null)
     {
         var body = !string.IsNullOrWhiteSpace(notification.FullMessage)
             ? notification.FullMessage.Trim()
             : notification.Snippet.Trim();
 
-        if (body.Length > OpenAiCompatibleTriageClassifier.MaxMessageBodyChars)
-        {
-            body = body[..OpenAiCompatibleTriageClassifier.MaxMessageBodyChars];
-        }
+        body = TruncateToMaxBody(body);
 
         var sb = new StringBuilder();
         sb.AppendLine("Notification:");
@@ -199,6 +217,72 @@ public sealed class OpenAiCompatibleClaudeRetargetSuggestionService : IClaudeRet
         sb.AppendLine($"DeepLinkUrl: {notification.DeepLinkUrl}");
         sb.AppendLine("Message:");
         sb.AppendLine(body);
+        AppendRepositoriesAndRegenerationContext(sb, mappings, regenerationContext);
+
+        return sb.ToString().TrimEnd();
+    }
+
+    internal static string BuildBatchUserPrompt(
+        IReadOnlyList<MentionNotification> notifications,
+        IReadOnlyList<RepositoryMapping> mappings,
+        ClaudeRetargetRegenerationContext? regenerationContext = null)
+    {
+        ArgumentNullException.ThrowIfNull(notifications);
+        if (notifications.Count == 0)
+        {
+            throw new ArgumentException("At least one notification is required.", nameof(notifications));
+        }
+
+        var primary = notifications[0];
+        var project = ClaudeRetargetFallbackBuilder.FindFirstProject(notifications) ?? primary.Project;
+
+        var sb = new StringBuilder();
+        sb.AppendLine($"Notification Batch ({notifications.Count} items):");
+        sb.AppendLine($"Title: {primary.Title}");
+        sb.AppendLine($"Project: {project}");
+        sb.AppendLine($"SourceKind: {primary.SourceKind}");
+        sb.AppendLine($"SourceLabel: {primary.SourceLabel}");
+        sb.AppendLine($"ItemId: {primary.ItemId}");
+        sb.AppendLine();
+        sb.AppendLine("Comments:");
+
+        var perItemBudget = Math.Max(200, MaxBatchTotalChars / notifications.Count);
+        var remainingTotal = MaxBatchTotalChars;
+
+        for (var i = 0; i < notifications.Count; i++)
+        {
+            var item = notifications[i];
+            var rawBody = !string.IsNullOrWhiteSpace(item.FullMessage)
+                ? item.FullMessage.Trim()
+                : (item.Snippet ?? string.Empty).Trim();
+
+            var allowed = Math.Min(perItemBudget, remainingTotal);
+            var body = rawBody.Length > allowed ? rawBody[..allowed] : rawBody;
+            remainingTotal -= body.Length;
+
+            sb.AppendLine($"{i + 1}. Author: {item.AuthorDisplayName}");
+            if (item.Priority != NotificationPriority.Unknown)
+            {
+                sb.AppendLine($"   Priority: {item.Priority}");
+            }
+
+            if (!string.IsNullOrWhiteSpace(item.DeepLinkUrl))
+            {
+                sb.AppendLine($"   DeepLinkUrl: {item.DeepLinkUrl}");
+            }
+
+            sb.AppendLine($"   Message: {body}");
+        }
+
+        AppendRepositoriesAndRegenerationContext(sb, mappings, regenerationContext);
+        return sb.ToString().TrimEnd();
+    }
+
+    private static void AppendRepositoriesAndRegenerationContext(
+        StringBuilder sb,
+        IReadOnlyList<RepositoryMapping> mappings,
+        ClaudeRetargetRegenerationContext? regenerationContext)
+    {
         sb.AppendLine();
         sb.AppendLine("Configured Repositories:");
 
@@ -217,48 +301,38 @@ public sealed class OpenAiCompatibleClaudeRetargetSuggestionService : IClaudeRet
             }
         }
 
-        return sb.ToString().TrimEnd();
+        if (regenerationContext is not null && !string.IsNullOrWhiteSpace(regenerationContext.ExtraContext))
+        {
+            var extraContext = TruncateToMaxBody(regenerationContext.ExtraContext.Trim());
+            var currentPrompt = string.IsNullOrWhiteSpace(regenerationContext.CurrentPrompt)
+                ? "(empty)"
+                : TruncateToMaxBody(regenerationContext.CurrentPrompt.Trim());
+            var currentRepo = string.IsNullOrWhiteSpace(regenerationContext.CurrentRepositoryName)
+                ? "(none)"
+                : regenerationContext.CurrentRepositoryName.Trim();
+
+            sb.AppendLine();
+            sb.AppendLine("Current Draft:");
+            sb.AppendLine($"Repository: {currentRepo}");
+            sb.AppendLine($"ModelLevel: {FormatModelLevel(regenerationContext.CurrentModelLevel)}");
+            sb.AppendLine("Prompt:");
+            sb.AppendLine(currentPrompt);
+            sb.AppendLine();
+            sb.AppendLine("User Extra Instructions:");
+            sb.AppendLine(extraContext);
+        }
     }
 
-    private static bool TryExtractMessageContent(string responseBody, out string? content)
+    private static string TruncateToMaxBody(string text) =>
+        text.Length > OpenAiCompatibleTriageClassifier.MaxMessageBodyChars
+            ? text[..OpenAiCompatibleTriageClassifier.MaxMessageBodyChars]
+            : text;
+
+    private static string FormatModelLevel(RetargetModelLevel? level) => level switch
     {
-        content = null;
-        if (string.IsNullOrWhiteSpace(responseBody))
-        {
-            return false;
-        }
-
-        using var document = JsonDocument.Parse(responseBody);
-        var root = document.RootElement;
-        if (root.ValueKind != JsonValueKind.Object ||
-            !root.TryGetProperty("choices", out var choicesElement) ||
-            choicesElement.ValueKind != JsonValueKind.Array ||
-            choicesElement.GetArrayLength() == 0)
-        {
-            return false;
-        }
-
-        var firstChoice = choicesElement[0];
-        if (firstChoice.ValueKind != JsonValueKind.Object ||
-            !firstChoice.TryGetProperty("message", out var messageElement) ||
-            messageElement.ValueKind != JsonValueKind.Object ||
-            !messageElement.TryGetProperty("content", out var contentElement) ||
-            contentElement.ValueKind != JsonValueKind.String)
-        {
-            return false;
-        }
-
-        content = contentElement.GetString();
-        return content is not null;
-    }
-
-    private sealed record ChatCompletionRequest(
-        [property: JsonPropertyName("model")] string Model,
-        [property: JsonPropertyName("temperature")] double Temperature,
-        [property: JsonPropertyName("max_tokens")] int MaxTokens,
-        [property: JsonPropertyName("messages")] IReadOnlyList<ChatMessage> Messages);
-
-    private sealed record ChatMessage(
-        [property: JsonPropertyName("role")] string Role,
-        [property: JsonPropertyName("content")] string Content);
+        RetargetModelLevel.Low => "low",
+        RetargetModelLevel.Mid => "mid",
+        RetargetModelLevel.High => "high",
+        _ => "(none)"
+    };
 }

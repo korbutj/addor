@@ -1,3 +1,5 @@
+using System.Runtime.ExceptionServices;
+using System.Windows;
 using Addor.Notifications;
 using Addor.Core.Notifications;
 using Addor.Tray;
@@ -550,6 +552,65 @@ public sealed class MentionHistoryTests : IDisposable
         service.Hide();
         Assert.False(service.IsOpen);
         Assert.Single(handles);
+    }
+
+    [Fact]
+    public void MentionHistoryWindow_WithNotifications_RendersItemTemplateWithoutMissingResources()
+    {
+        RunOnStaThread(() =>
+        {
+            var timeProvider = new FakeTimeProvider(new DateTimeOffset(2026, 12, 9, 12, 0, 0, TimeSpan.Zero));
+            using var service = CreateNotificationService(timeProvider, out _);
+            service.AddMentions([CreateNotification(
+                id: "wi:123:comment:1",
+                itemId: 123,
+                mentionedAtUtc: timeProvider.GetUtcNow(),
+                snippet: "@user please review",
+                fullMessage: "@user please review this **important** change")]);
+
+            using var viewModel = new MentionHistoryViewModel(service);
+            var window = new MentionHistoryWindow(viewModel)
+            {
+                Left = -10000,
+                Top = -10000,
+                ShowActivated = false,
+                ShowInTaskbar = false
+            };
+
+            try
+            {
+                window.Show();
+                window.UpdateLayout();
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    private static void RunOnStaThread(Action action)
+    {
+        Exception? captured = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                action();
+            }
+            catch (Exception ex)
+            {
+                captured = ex;
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+
+        if (captured is not null)
+        {
+            ExceptionDispatchInfo.Capture(captured).Throw();
+        }
     }
 
     private NotificationService CreateNotificationService(

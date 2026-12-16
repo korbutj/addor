@@ -119,4 +119,27 @@ public sealed class TriageResponseParserTests
         Assert.Equal(NotificationTriageCategory.Ai, aiFallback);
         Assert.Equal(NotificationTriageCategory.Unknown, unknownFallback);
     }
+
+    [Theory]
+    [InlineData("""{"category":"AI","priority":"P2","tags":["Alice"]}""", NotificationTriageCategory.Ai, NotificationPriority.P2)]
+    [InlineData("""{"category":"H00man","priority":"P0","tags":[]}""", NotificationTriageCategory.H00man, NotificationPriority.P0)]
+    [InlineData("""{"category":"H00man","priority":"p1","tags":[]}""", NotificationTriageCategory.H00man, NotificationPriority.P1)]
+    [InlineData("""{"category":"AI","priority":"  **p3**!  ","tags":[]}""", NotificationTriageCategory.Ai, NotificationPriority.P3)]
+    [InlineData("<think>Minor nitpick</think>\n```json\n{\"category\":\"AI\",\"priority\":\"P3\",\"tags\":[\"Bob\"]}\n```", NotificationTriageCategory.Ai, NotificationPriority.P3)]
+    [InlineData("""{"category":"H00man","tags":["Alice"]}""", NotificationTriageCategory.H00man, NotificationPriority.Unknown)]
+    [InlineData("""{"category":"H00man","priority":null,"tags":[]}""", NotificationTriageCategory.H00man, NotificationPriority.Unknown)]
+    [InlineData("""{"category":"H00man","priority":2,"tags":[]}""", NotificationTriageCategory.H00man, NotificationPriority.Unknown)]
+    [InlineData("""{"category":"H00man","priority":"HIGH","tags":[]}""", NotificationTriageCategory.H00man, NotificationPriority.Unknown)]
+    [InlineData("AI", NotificationTriageCategory.Ai, NotificationPriority.Unknown)]
+    [InlineData("", NotificationTriageCategory.H00man, NotificationPriority.Unknown)]
+    public void ParseTriageAndTags_ParsesPriorityAndFallsBackToUnknown(
+        string rawContent,
+        NotificationTriageCategory expectedCategory,
+        NotificationPriority expectedPriority)
+    {
+        var result = TriageResponseParser.ParseTriageAndTags(rawContent, NotificationTriageCategory.H00man);
+
+        Assert.Equal(expectedCategory, result.Category);
+        Assert.Equal(expectedPriority, result.Priority);
+    }
 }

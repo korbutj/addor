@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using Addor.Core.Tray;
+using Addor.Core.Triage;
 using Microsoft.Extensions.Logging;
 
 namespace Addor.Core.Notifications;
@@ -104,7 +105,7 @@ public sealed class NotificationService : INotificationService
                 }
             }
 
-            _authoritativeUnreadCount = _orderedRecords.Count(r => !r.State.IsRead);
+            _authoritativeUnreadCount = CountUnreadLocked();
             currentUnread = _authoritativeUnreadCount;
             snapshotOrder = _orderedRecords.Select(r => r.ViewModel).ToList();
         }
@@ -189,6 +190,7 @@ public sealed class NotificationService : INotificationService
                     Id = item.Id,
                     SourceKind = item.SourceKind,
                     TriageCategory = item.TriageCategory,
+                    Priority = item.Priority,
                     Tags = NotificationTagExtractor.NormalizeTags(item.Tags),
                     ItemId = item.ItemId,
                     SourceLabel = item.SourceLabel,
@@ -204,7 +206,8 @@ public sealed class NotificationService : INotificationService
                     IsRead = false,
                     OpenedAtUtc = null,
                     DismissedAtUtc = null,
-                    SnoozedUntilUtc = null
+                    SnoozedUntilUtc = null,
+                    ArchivedAtUtc = null
                 };
 
                 var vm = MentionNotificationViewModel.FromStateEntry(entry);
@@ -224,7 +227,7 @@ public sealed class NotificationService : INotificationService
             }
 
             previousUnread = _authoritativeUnreadCount;
-            _authoritativeUnreadCount = _orderedRecords.Count(r => !r.State.IsRead);
+            _authoritativeUnreadCount = CountUnreadLocked();
             currentUnread = _authoritativeUnreadCount;
 
             addedViewModels = newRecords.Select(r => r.ViewModel).ToList();
@@ -326,7 +329,7 @@ public sealed class NotificationService : INotificationService
             CancelSnoozeTimerLocked(normalizedId);
 
             previousUnread = _authoritativeUnreadCount;
-            _authoritativeUnreadCount = _orderedRecords.Count(r => !r.State.IsRead);
+            _authoritativeUnreadCount = CountUnreadLocked();
             currentUnread = _authoritativeUnreadCount;
         }
 
@@ -506,7 +509,11 @@ public sealed class NotificationService : INotificationService
         return changedRecords.Count;
     }
 
-    public bool UpdateTriageResult(string mentionId, NotificationTriageCategory category, IReadOnlyList<string> tags)
+    public bool UpdateTriageResult(
+        string mentionId,
+        NotificationTriageCategory category,
+        IReadOnlyList<string> tags,
+        NotificationPriority priority = NotificationPriority.Unknown)
     {
         if (string.IsNullOrWhiteSpace(mentionId) || IsDisposed)
         {
@@ -525,6 +532,7 @@ public sealed class NotificationService : INotificationService
             }
 
             if (targetRecord.State.TriageCategory == category &&
+                targetRecord.State.Priority == priority &&
                 targetRecord.State.Tags.SequenceEqual(normalizedTags, StringComparer.Ordinal))
             {
                 return true;
@@ -533,6 +541,7 @@ public sealed class NotificationService : INotificationService
             var updatedState = targetRecord.State with
             {
                 TriageCategory = category,
+                Priority = priority,
                 Tags = normalizedTags
             };
             SaveUpdatedRecordLocked(targetRecord, updatedState);
@@ -567,13 +576,37 @@ public sealed class NotificationService : INotificationService
             return 0;
         }
 
-        var normalizedUpdates = new Dictionary<string, (NotificationTriageCategory Category, IReadOnlyList<string> Tags)>(
+        var converted = new Dictionary<string, NotificationTriageResult>(resultsById.Count, StringComparer.OrdinalIgnoreCase);
+        foreach (var (id, result) in resultsById)
+        {
+            if (!string.IsNullOrWhiteSpace(id))
+            {
+                converted[id.Trim()] = new NotificationTriageResult(result.Category, result.Tags, NotificationPriority.Unknown);
+            }
+        }
+
+        return UpdateTriageResults(converted);
+    }
+
+    public int UpdateTriageResults(IReadOnlyDictionary<string, NotificationTriageResult> resultsById)
+    {
+        ArgumentNullException.ThrowIfNull(resultsById);
+
+        if (IsDisposed || resultsById.Count == 0)
+        {
+            return 0;
+        }
+
+        var normalizedUpdates = new Dictionary<string, NotificationTriageResult>(
             StringComparer.OrdinalIgnoreCase);
         foreach (var (id, result) in resultsById)
         {
             if (!string.IsNullOrWhiteSpace(id))
             {
-                normalizedUpdates[id.Trim()] = (result.Category, NotificationTagExtractor.NormalizeTags(result.Tags));
+                normalizedUpdates[id.Trim()] = new NotificationTriageResult(
+                    result.Category,
+                    NotificationTagExtractor.NormalizeTags(result.Tags),
+                    result.Priority);
             }
         }
 
@@ -597,11 +630,13 @@ public sealed class NotificationService : INotificationService
             {
                 if (normalizedUpdates.TryGetValue(record.State.Id, out var newResult) &&
                     (record.State.TriageCategory != newResult.Category ||
+                     record.State.Priority != newResult.Priority ||
                      !record.State.Tags.SequenceEqual(newResult.Tags, StringComparer.Ordinal)))
                 {
                     var updatedState = record.State with
                     {
                         TriageCategory = newResult.Category,
+                        Priority = newResult.Priority,
                         Tags = newResult.Tags
                     };
                     updatedEntries.Add(updatedState);
@@ -679,14 +714,14 @@ public sealed class NotificationService : INotificationService
                 return 0;
             }
 
-            changedRecords = _orderedRecords.Where(r => !r.State.IsRead).ToList();
+            changedRecords = _orderedRecords.Where(r => !r.State.IsArchived && !r.State.IsRead).ToList();
             if (changedRecords.Count == 0)
             {
                 return 0;
             }
 
             var updatedEntries = _orderedRecords
-                .Select(r => r.State.IsRead ? r.State : r.State with { IsRead = true })
+                .Select(r => (r.State.IsArchived || r.State.IsRead) ? r.State : r.State with { IsRead = true })
                 .ToList();
 
             _stateStore.Save(updatedEntries);
@@ -697,8 +732,8 @@ public sealed class NotificationService : INotificationService
             }
 
             previousUnread = _authoritativeUnreadCount;
-            _authoritativeUnreadCount = 0;
-            currentUnread = 0;
+            _authoritativeUnreadCount = CountUnreadLocked();
+            currentUnread = _authoritativeUnreadCount;
         }
 
         _uiDispatcher.Invoke(() =>
@@ -788,6 +823,10 @@ public sealed class NotificationService : INotificationService
 
         return true;
     }
+
+    public bool Archive(string mentionId) => SetArchiveState(mentionId, archive: true, reason: "Archived");
+
+    public bool Unarchive(string mentionId) => SetArchiveState(mentionId, archive: false, reason: "Unarchived");
 
     public bool Snooze(string mentionId, TimeSpan duration)
     {
@@ -886,7 +925,7 @@ public sealed class NotificationService : INotificationService
 
             stateChanged = true;
             previousUnread = _authoritativeUnreadCount;
-            _authoritativeUnreadCount = _orderedRecords.Count(r => !r.State.IsRead);
+            _authoritativeUnreadCount = CountUnreadLocked();
             currentUnread = _authoritativeUnreadCount;
         }
 
@@ -923,6 +962,83 @@ public sealed class NotificationService : INotificationService
 
         return true;
     }
+
+    private bool SetArchiveState(string mentionId, bool archive, string reason)
+    {
+        if (string.IsNullOrWhiteSpace(mentionId) || IsDisposed)
+        {
+            return false;
+        }
+
+        var normalizedId = mentionId.Trim();
+        MentionRecord? targetRecord;
+        int previousUnread;
+        int currentUnread;
+
+        lock (_syncRoot)
+        {
+            if (IsDisposed || !_entriesById.TryGetValue(normalizedId, out targetRecord))
+            {
+                return false;
+            }
+
+            if (targetRecord.State.IsArchived == archive)
+            {
+                return true;
+            }
+
+            var updatedState = archive
+                ? targetRecord.State with
+                {
+                    ArchivedAtUtc = _timeProvider.GetUtcNow(),
+                    SnoozedUntilUtc = null
+                }
+                : targetRecord.State with
+                {
+                    ArchivedAtUtc = null
+                };
+
+            SaveUpdatedRecordLocked(targetRecord, updatedState);
+            if (archive)
+            {
+                CancelSnoozeTimerLocked(normalizedId);
+            }
+
+            previousUnread = _authoritativeUnreadCount;
+            _authoritativeUnreadCount = CountUnreadLocked();
+            currentUnread = _authoritativeUnreadCount;
+        }
+
+        _uiDispatcher.Invoke(() =>
+        {
+            if (IsDisposed)
+            {
+                return;
+            }
+
+            NotificationStateEntry latestState;
+            int latestUnread;
+            lock (_syncRoot)
+            {
+                latestState = targetRecord.State;
+                latestUnread = _authoritativeUnreadCount;
+            }
+
+            targetRecord.ViewModel.ApplyState(latestState);
+            UpdateUiUnreadCount(latestUnread);
+
+            if (previousUnread != currentUnread)
+            {
+                UnreadCountChanged?.Invoke(this, new UnreadCountChangedEventArgs(previousUnread, currentUnread));
+            }
+
+            MentionStateChanged?.Invoke(this, new MentionStateChangedEventArgs(targetRecord.ViewModel, reason));
+        });
+
+        return true;
+    }
+
+    private int CountUnreadLocked() => _orderedRecords.Count(r => !r.State.IsRead && !r.State.IsArchived);
 
     private void SaveUpdatedRecordLocked(MentionRecord targetRecord, NotificationStateEntry updatedState)
     {

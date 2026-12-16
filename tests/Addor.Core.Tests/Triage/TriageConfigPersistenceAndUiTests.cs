@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Addor.Core.Configuration;
 using Addor.Core.Infrastructure;
+using Addor.Core.Logging;
 using Addor.Core.Notifications;
 using Addor.Core.Settings;
 using Addor.Core.Tray;
@@ -468,6 +469,133 @@ public sealed class TriageConfigPersistenceAndUiTests : IDisposable
         Assert.False(viewModel.IsTestingTriageConnection);
         Assert.False(viewModel.TriageConnectionTestSucceeded);
         Assert.Contains("Unexpected failure", viewModel.TriageConnectionStatusMessage, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AppConfigValidator_CloudProvidersRequireApiKeyWhenEnabled_LocalDoesNot()
+    {
+        var openAiMissingKey = new AppConfig
+        {
+            OrganizationUrl = "https://dev.azure.com/contoso",
+            TriageEnabled = true,
+            TriageProvider = TriageProvider.OpenAi,
+            TriageEndpointUrl = AppConfig.DefaultOpenAiTriageEndpointUrl,
+            TriageModelName = AppConfig.DefaultOpenAiTriageModelName,
+            TriageApiKey = "   "
+        };
+
+        var openAiResult = AppConfigValidator.Validate(openAiMissingKey);
+        Assert.False(openAiResult.IsValid);
+        Assert.Contains(openAiResult.Errors, e => e.Field == nameof(AppConfig.TriageApiKey));
+
+        var anthropicWithKey = new AppConfig
+        {
+            OrganizationUrl = "https://dev.azure.com/contoso",
+            TriageEnabled = true,
+            TriageProvider = TriageProvider.Anthropic,
+            TriageEndpointUrl = AppConfig.DefaultAnthropicTriageEndpointUrl,
+            TriageModelName = AppConfig.DefaultAnthropicTriageModelName,
+            TriageApiKey = "sk-ant-valid-test-key"
+        };
+
+        Assert.True(AppConfigValidator.Validate(anthropicWithKey).IsValid);
+
+        var openAiDisabledWithoutKey = openAiMissingKey with { TriageEnabled = false };
+        Assert.True(AppConfigValidator.Validate(openAiDisabledWithoutKey).IsValid);
+    }
+
+    [Fact]
+    public async Task SettingsViewModel_SwitchingProviderSwapsDefaultUrlAndModel_AndPersistsProviderAndApiKey()
+    {
+        var configService = new JsonConfigService(ConfigPath, NullLogger<JsonConfigService>.Instance);
+        configService.Save(new AppConfig
+        {
+            OrganizationUrl = "https://dev.azure.com/contoso",
+            TriageEnabled = true,
+            TriageProvider = TriageProvider.Local
+        });
+
+        var fakeClassifier = new FakeTriageClassifier();
+        var viewModel = new SettingsViewModel(
+            configService,
+            new FakeStartupRegistrationService(),
+            triageClassifier: fakeClassifier);
+
+        Assert.Equal(TriageProvider.Local, viewModel.TriageProvider);
+        Assert.Equal(AppConfig.DefaultTriageEndpointUrl, viewModel.TriageEndpointUrl);
+        Assert.Equal(AppConfig.DefaultTriageModelName, viewModel.TriageModelName);
+
+        viewModel.TriageProvider = TriageProvider.OpenAi;
+        Assert.Equal(AppConfig.DefaultOpenAiTriageEndpointUrl, viewModel.TriageEndpointUrl);
+        Assert.Equal(AppConfig.DefaultOpenAiTriageModelName, viewModel.TriageModelName);
+
+        viewModel.TriageProvider = TriageProvider.Anthropic;
+        Assert.Equal(AppConfig.DefaultAnthropicTriageEndpointUrl, viewModel.TriageEndpointUrl);
+        Assert.Equal(AppConfig.DefaultAnthropicTriageModelName, viewModel.TriageModelName);
+
+        // Missing API key fails validation inline
+        Assert.False(viewModel.TrySave());
+        Assert.False(string.IsNullOrWhiteSpace(viewModel.TriageApiKeyError));
+
+        viewModel.TriageApiKey = "  sk-ant-test-key-9876543210  ";
+        await viewModel.TestTriageConnectionAsync();
+        Assert.NotNull(fakeClassifier.LastSettings);
+        Assert.Equal(TriageProvider.Anthropic, fakeClassifier.LastSettings!.Provider);
+        Assert.Equal("sk-ant-test-key-9876543210", fakeClassifier.LastSettings.ApiKey);
+
+        Assert.True(viewModel.TrySave());
+        Assert.Null(viewModel.TriageApiKeyError);
+
+        var reloaded = new JsonConfigService(ConfigPath, NullLogger<JsonConfigService>.Instance).Load();
+        Assert.Equal(TriageProvider.Anthropic, reloaded.TriageProvider);
+        Assert.Equal(AppConfig.DefaultAnthropicTriageEndpointUrl, reloaded.TriageEndpointUrl);
+        Assert.Equal(AppConfig.DefaultAnthropicTriageModelName, reloaded.TriageModelName);
+        Assert.Equal("sk-ant-test-key-9876543210", reloaded.TriageApiKey);
+    }
+
+    [Fact]
+    public void LogSecretRedactor_RedactsAnthropicAndOpenAiApiKeys()
+    {
+        var input = """x-api-key: sk-ant-api03-1234567890abcdef123456 and {"triageApiKey":"sk-proj-abcdef1234567890abcdef"}""";
+
+        var redacted = LogSecretRedactor.Redact(input);
+
+        Assert.DoesNotContain("sk-ant-api03-1234567890abcdef123456", redacted, StringComparison.Ordinal);
+        Assert.DoesNotContain("sk-proj-abcdef1234567890abcdef", redacted, StringComparison.Ordinal);
+        Assert.Contains(LogSecretRedactor.RedactedPlaceholder, redacted, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void SettingsViewModel_TriageModelOptions_UpdatesPerSelectedProviderAndResetsCuratedModelsOnSwitch()
+    {
+        Directory.CreateDirectory(_tempDir);
+        var configService = new JsonConfigService(ConfigPath, NullLogger<JsonConfigService>.Instance);
+        configService.Save(new AppConfig
+        {
+            OrganizationUrl = "https://dev.azure.com/contoso",
+            TriageEnabled = true,
+            TriageProvider = TriageProvider.ClaudeCli,
+            TriageCliCommand = AppConfig.DefaultClaudeCliTriageCommand,
+            TriageCliArguments = AppConfig.DefaultClaudeCliTriageArguments,
+            TriageModelName = "claude-haiku-5-5"
+        });
+
+        var viewModel = new SettingsViewModel(configService, new FakeStartupRegistrationService());
+
+        Assert.Contains("claude-opus-5-5", viewModel.TriageModelOptions);
+        Assert.Contains("claude-sonnet-5-5", viewModel.TriageModelOptions);
+        Assert.Contains("claude-haiku-5-5", viewModel.TriageModelOptions);
+
+        viewModel.TriageModelName = "claude-sonnet-5-5";
+        viewModel.TriageProvider = TriageProvider.CodexCli;
+
+        Assert.Equal(AppConfig.DefaultCodexCliTriageModelName, viewModel.TriageModelName);
+        Assert.Contains("gpt-6-luna", viewModel.TriageModelOptions);
+        Assert.Contains("gpt-6.2-sol", viewModel.TriageModelOptions);
+        Assert.Contains("gpt-6.1-terra", viewModel.TriageModelOptions);
+
+        viewModel.TriageProvider = TriageProvider.CustomCli;
+        Assert.Empty(viewModel.TriageModelOptions);
     }
 
     public void Dispose()

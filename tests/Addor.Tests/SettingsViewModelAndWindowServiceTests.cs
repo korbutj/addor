@@ -802,12 +802,12 @@ public sealed class SettingsViewModelAndWindowServiceTests : IDisposable
         Assert.True(viewModel.HasOffScreenValidationErrors);
         Assert.NotNull(viewModel.OffScreenValidationErrorSummary);
         Assert.Contains("Azure DevOps", viewModel.OffScreenValidationErrorSummary);
-        Assert.Contains("Local AI Triage", viewModel.OffScreenValidationErrorSummary);
+        Assert.Contains("AI Triage", viewModel.OffScreenValidationErrorSummary);
 
         viewModel.SelectSection(SettingsSectionId.AzureDevOps);
         Assert.True(viewModel.HasOffScreenValidationErrors);
         Assert.NotNull(viewModel.OffScreenValidationErrorSummary);
-        Assert.Contains("Local AI Triage", viewModel.OffScreenValidationErrorSummary);
+        Assert.Contains("AI Triage", viewModel.OffScreenValidationErrorSummary);
         Assert.DoesNotContain("Azure DevOps", viewModel.OffScreenValidationErrorSummary);
 
         viewModel.OrganizationUrl = "https://dev.azure.com/contoso";

@@ -24,4 +24,7 @@ public static class AppPaths
 
     public static string DefaultNotificationStateFilePath =>
         Path.Combine(DefaultAppDataDirectory, "notifications-state.json");
+
+    public static string DefaultWorkspaceWindowStateFilePath =>
+        Path.Combine(DefaultAppDataDirectory, "workspace-window-state.json");
 }

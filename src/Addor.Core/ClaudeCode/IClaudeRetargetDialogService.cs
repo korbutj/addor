@@ -8,4 +8,15 @@ namespace Addor.Core.ClaudeCode;
 public interface IClaudeRetargetDialogService
 {
     void ShowRetargetDialog(MentionNotification notification);
+
+    void ShowRetargetDialog(IReadOnlyList<MentionNotification> notifications)
+    {
+        ArgumentNullException.ThrowIfNull(notifications);
+        if (notifications.Count == 0)
+        {
+            throw new ArgumentException("At least one notification is required.", nameof(notifications));
+        }
+
+        ShowRetargetDialog(notifications[0]);
+    }
 }

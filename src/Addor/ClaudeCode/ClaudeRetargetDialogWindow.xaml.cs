@@ -48,10 +48,22 @@ public partial class ClaudeRetargetDialogWindow : Window
 
     private async void OnRegenerateClick(object sender, RoutedEventArgs e)
     {
-        await StartSuggestionLoadAsync(isRegenerate: true);
+        var promptDialog = new ClaudeRetargetRegenerateDialogWindow(
+            _viewModel.LastRegenerationExtraContext,
+            _themeService)
+        {
+            Owner = this
+        };
+
+        if (promptDialog.ShowDialog() != true)
+        {
+            return;
+        }
+
+        await StartSuggestionLoadAsync(isRegenerate: true, extraContext: promptDialog.ExtraContext);
     }
 
-    private async Task StartSuggestionLoadAsync(bool isRegenerate)
+    private async Task StartSuggestionLoadAsync(bool isRegenerate, string? extraContext = null)
     {
         CancelInFlightSuggestion();
         _suggestionCts = new CancellationTokenSource();
@@ -61,7 +73,7 @@ public partial class ClaudeRetargetDialogWindow : Window
         {
             if (isRegenerate)
             {
-                await _viewModel.RegenerateSuggestionAsync(token);
+                await _viewModel.RegenerateSuggestionAsync(extraContext, token);
             }
             else
             {

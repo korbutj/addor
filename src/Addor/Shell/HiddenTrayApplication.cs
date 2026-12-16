@@ -34,6 +34,7 @@ public sealed class HiddenTrayApplication : System.Windows.Application
     private IPullRequestPollingService? _pullRequestPoller;
     private ISettingsWindowService? _settingsWindowService;
     private IMentionHistoryPopoverService? _mentionHistoryPopoverService;
+    private INotificationWorkspaceService? _notificationWorkspaceService;
     private IAlertBannerManager? _alertBannerManager;
     private ILogDirectoryOpener? _logDirectoryOpener;
     private IWpfThemeApplicator? _wpfThemeApplicator;
@@ -60,6 +61,7 @@ public sealed class HiddenTrayApplication : System.Windows.Application
         _pullRequestPoller = _host.Services.GetService<IPullRequestPollingService>();
         _settingsWindowService = _host.Services.GetService<ISettingsWindowService>();
         _mentionHistoryPopoverService = _host.Services.GetService<IMentionHistoryPopoverService>();
+        _notificationWorkspaceService = _host.Services.GetService<INotificationWorkspaceService>();
         _alertBannerManager = _host.Services.GetService<IAlertBannerManager>();
         _logDirectoryOpener = _host.Services.GetService<ILogDirectoryOpener>();
         _wpfThemeApplicator = _host.Services.GetService<IWpfThemeApplicator>();
@@ -67,6 +69,7 @@ public sealed class HiddenTrayApplication : System.Windows.Application
         _lifecycle.ShutdownRequested += OnShutdownRequested;
         _trayController.CheckNowRequested += OnTrayCheckNowRequested;
         _trayController.RecentMentionsRequested += OnTrayRecentMentionsRequested;
+        _trayController.NotificationWorkspaceRequested += OnTrayNotificationWorkspaceRequested;
         _trayController.SettingsRequested += OnTraySettingsRequested;
         _trayController.OpenLogsRequested += OnTrayOpenLogsRequested;
         _trayController.ExitRequested += OnTrayExitRequested;
@@ -91,10 +94,12 @@ public sealed class HiddenTrayApplication : System.Windows.Application
         _lifecycle.ShutdownRequested -= OnShutdownRequested;
         _trayController.CheckNowRequested -= OnTrayCheckNowRequested;
         _trayController.RecentMentionsRequested -= OnTrayRecentMentionsRequested;
+        _trayController.NotificationWorkspaceRequested -= OnTrayNotificationWorkspaceRequested;
         _trayController.SettingsRequested -= OnTraySettingsRequested;
         _trayController.OpenLogsRequested -= OnTrayOpenLogsRequested;
         _trayController.ExitRequested -= OnTrayExitRequested;
         _mentionHistoryPopoverService?.Hide();
+        _notificationWorkspaceService?.Close();
         _alertBannerManager?.DismissAll();
         _wpfThemeApplicator?.Dispose();
         _trayController.Dispose();
@@ -153,6 +158,11 @@ public sealed class HiddenTrayApplication : System.Windows.Application
     private void OnTrayRecentMentionsRequested(object? sender, EventArgs e)
     {
         _mentionHistoryPopoverService?.Toggle();
+    }
+
+    private void OnTrayNotificationWorkspaceRequested(object? sender, EventArgs e)
+    {
+        _notificationWorkspaceService?.ShowOrActivate();
     }
 
     private void OnTraySettingsRequested(object? sender, EventArgs e)

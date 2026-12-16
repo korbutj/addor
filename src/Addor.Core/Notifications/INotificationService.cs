@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using Addor.Core.Triage;
 
 namespace Addor.Core.Notifications;
 
@@ -34,13 +35,23 @@ public interface INotificationService : INotifyPropertyChanged, IDisposable
 
     bool Dismiss(string mentionId);
 
+    bool Archive(string mentionId);
+
+    bool Unarchive(string mentionId);
+
     bool Snooze(string mentionId, TimeSpan duration);
 
     bool UpdateTriageCategory(string mentionId, NotificationTriageCategory category);
 
     int UpdateTriageCategories(IReadOnlyDictionary<string, NotificationTriageCategory> categoriesById);
 
-    bool UpdateTriageResult(string mentionId, NotificationTriageCategory category, IReadOnlyList<string> tags);
+    bool UpdateTriageResult(
+        string mentionId,
+        NotificationTriageCategory category,
+        IReadOnlyList<string> tags,
+        NotificationPriority priority = NotificationPriority.Unknown);
 
     int UpdateTriageResults(IReadOnlyDictionary<string, (NotificationTriageCategory Category, IReadOnlyList<string> Tags)> resultsById);
+
+    int UpdateTriageResults(IReadOnlyDictionary<string, NotificationTriageResult> resultsById);
 }

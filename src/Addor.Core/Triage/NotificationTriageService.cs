@@ -67,7 +67,7 @@ public sealed class NotificationTriageService : INotificationTriageService
                 return null;
             }
 
-            _notificationService.UpdateTriageResult(mention.Id, result.Category, result.Tags);
+            _notificationService.UpdateTriageResult(mention.Id, result.Category, result.Tags, result.Priority);
             return result.Category;
         }
         finally
@@ -119,7 +119,7 @@ public sealed class NotificationTriageService : INotificationTriageService
                 return new RetriageAllResult(snapshot.Count, 0, 0, 0, 0);
             }
 
-            var updates = new Dictionary<string, (NotificationTriageCategory Category, IReadOnlyList<string> Tags)>(
+            var updates = new Dictionary<string, NotificationTriageResult>(
                 results.Length,
                 StringComparer.OrdinalIgnoreCase);
             var aiCount = 0;
@@ -128,7 +128,7 @@ public sealed class NotificationTriageService : INotificationTriageService
 
             foreach (var (id, result) in results)
             {
-                updates[id] = (result.Category, result.Tags);
+                updates[id] = result;
                 switch (result.Category)
                 {
                     case NotificationTriageCategory.Ai:
@@ -206,17 +206,7 @@ public sealed class NotificationTriageService : INotificationTriageService
             return settingsOverride with { Timeout = TimeSpan.FromSeconds(clampedOverrideSeconds) };
         }
 
-        var config = _configService.Current;
-        var clampedTimeoutSeconds = Math.Clamp(
-            config.TriageTimeoutSeconds,
-            AppConfig.MinTriageTimeoutSeconds,
-            AppConfig.MaxTriageTimeoutSeconds);
-
-        return new TriageEndpointSettings(
-            config.TriageEndpointUrl,
-            config.TriageModelName,
-            TimeSpan.FromSeconds(clampedTimeoutSeconds),
-            config.TriageFallbackCategory);
+        return TriageEndpointSettings.FromConfig(_configService.Current);
     }
 
     private async Task<NotificationTriageResult> ClassifySingleAsync(

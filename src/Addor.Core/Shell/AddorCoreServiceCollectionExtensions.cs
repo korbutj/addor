@@ -28,7 +28,8 @@ public static class AddorCoreServiceCollectionExtensions
         string? configFilePath = null,
         string? seenMentionsFilePath = null,
         string? notificationStateFilePath = null,
-        string? workItemAssignmentsFilePath = null)
+        string? workItemAssignmentsFilePath = null,
+        string? workspaceWindowStateFilePath = null)
     {
         ArgumentNullException.ThrowIfNull(services);
 
@@ -47,6 +48,9 @@ public static class AddorCoreServiceCollectionExtensions
         var resolvedWorkItemAssignmentsFilePath = string.IsNullOrWhiteSpace(workItemAssignmentsFilePath)
             ? AppPaths.DefaultWorkItemAssignmentsFilePath
             : workItemAssignmentsFilePath;
+        var resolvedWorkspaceWindowStateFilePath = string.IsNullOrWhiteSpace(workspaceWindowStateFilePath)
+            ? AppPaths.DefaultWorkspaceWindowStateFilePath
+            : workspaceWindowStateFilePath;
 
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<IUiThreadDispatcher, SynchronousUiThreadDispatcher>();
@@ -155,6 +159,10 @@ public static class AddorCoreServiceCollectionExtensions
             new JsonNotificationStateStore(
                 resolvedNotificationStateFilePath,
                 logger: sp.GetRequiredService<ILogger<JsonNotificationStateStore>>()));
+        services.AddSingleton<IWorkspaceWindowStateStore>(sp =>
+            new JsonWorkspaceWindowStateStore(
+                resolvedWorkspaceWindowStateFilePath,
+                logger: sp.GetRequiredService<ILogger<JsonWorkspaceWindowStateStore>>()));
         services.AddSingleton<INotificationService>(sp =>
             new NotificationService(
                 sp.GetRequiredService<INotificationStateStore>(),
@@ -188,7 +196,8 @@ public static class AddorCoreServiceCollectionExtensions
 
             return new OpenAiCompatibleTriageClassifier(
                 triageHttpClient,
-                sp.GetRequiredService<ILogger<OpenAiCompatibleTriageClassifier>>());
+                sp.GetRequiredService<ILogger<OpenAiCompatibleTriageClassifier>>(),
+                sp.GetRequiredService<IProcessRunner>());
         });
         services.AddSingleton<INotificationTriageService>(sp => new NotificationTriageService(
             sp.GetRequiredService<INotificationService>(),
@@ -223,7 +232,8 @@ public static class AddorCoreServiceCollectionExtensions
             return new OpenAiCompatibleClaudeRetargetSuggestionService(
                 suggestionHttpClient,
                 sp.GetRequiredService<IConfigService>(),
-                sp.GetRequiredService<ILogger<OpenAiCompatibleClaudeRetargetSuggestionService>>());
+                sp.GetRequiredService<ILogger<OpenAiCompatibleClaudeRetargetSuggestionService>>(),
+                sp.GetRequiredService<IProcessRunner>());
         });
 
         return services;

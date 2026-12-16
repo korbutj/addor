@@ -19,6 +19,7 @@ public enum TrayAction
 {
     CheckNow,
     RecentMentions,
+    NotificationWorkspace,
     Settings,
     RunAzLogin,
     OpenLogs,

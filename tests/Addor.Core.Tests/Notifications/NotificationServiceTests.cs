@@ -461,6 +461,229 @@ public sealed class NotificationServiceTests : IDisposable
         }
     }
 
+    [Fact]
+    public void ArchiveAndUnarchive_ExcludeFromUnreadCount_PreserveIsRead_KeepDismissedAtUtc_AndHideFromPopover()
+    {
+        var t0 = new DateTimeOffset(2026, 12, 14, 12, 0, 0, TimeSpan.Zero);
+        var timeProvider = new FakeTimeProvider(t0);
+        using var service = CreateService(timeProvider, out _, out _);
+        using var historyVm = new MentionHistoryViewModel(service);
+
+        var unreadEvents = new List<UnreadCountChangedEventArgs>();
+        var stateEvents = new List<MentionStateChangedEventArgs>();
+        service.UnreadCountChanged += (_, e) => unreadEvents.Add(e);
+        service.MentionStateChanged += (_, e) => stateEvents.Add(e);
+
+        var n1 = CreateNotification("wi:1:comment:1", 1, t0.AddMinutes(-2)) with { TriageCategory = NotificationTriageCategory.Ai };
+        var n2 = CreateNotification("wi:2:comment:1", 2, t0.AddMinutes(-1)) with { TriageCategory = NotificationTriageCategory.H00man };
+        service.AddMentions([n1, n2]);
+        service.Dismiss("wi:1:comment:1");
+
+        Assert.Equal(2, service.UnreadCount);
+        Assert.Equal(2, historyVm.TotalCount);
+        Assert.Equal(1, historyVm.AiCount);
+        Assert.Equal(1, historyVm.H00manCount);
+
+        timeProvider.Advance(TimeSpan.FromMinutes(5));
+        unreadEvents.Clear();
+        stateEvents.Clear();
+
+        // Archive n1 (unread, previously dismissed)
+        Assert.True(service.Archive("wi:1:comment:1"));
+        var vm1 = service.FindById("wi:1:comment:1")!;
+        Assert.True(vm1.IsArchived);
+        Assert.Equal(t0.AddMinutes(5), vm1.ArchivedAtUtc);
+        Assert.True(vm1.IsUnread);
+        Assert.Equal(t0, vm1.DismissedAtUtc); // DismissedAtUtc untouched
+        Assert.Equal(1, service.UnreadCount);
+        Assert.Single(unreadEvents);
+        Assert.Equal((2, 1), (unreadEvents[0].PreviousCount, unreadEvents[0].CurrentCount));
+        Assert.Contains(stateEvents, e => e.Reason == "Archived" && e.Mention.Id == "wi:1:comment:1");
+
+        // MentionHistoryViewModel hides archived items from all tabs & counts
+        Assert.Equal(1, historyVm.TotalCount);
+        Assert.Equal(1, historyVm.UnreadCount);
+        Assert.Equal(0, historyVm.AiCount);
+        Assert.Equal(1, historyVm.H00manCount);
+        historyVm.SetFilter(MentionHistoryFilter.All);
+        Assert.Equal(["wi:2:comment:1"], historyVm.FilteredMentions.Select(m => m.Id).ToArray());
+        historyVm.SetFilter(MentionHistoryFilter.Unread);
+        Assert.Equal(["wi:2:comment:1"], historyVm.FilteredMentions.Select(m => m.Id).ToArray());
+        historyVm.SetFilter(MentionHistoryFilter.Ai);
+        Assert.Empty(historyVm.FilteredMentions);
+        historyVm.SetFilter(MentionHistoryFilter.H00man);
+        Assert.Equal(["wi:2:comment:1"], historyVm.FilteredMentions.Select(m => m.Id).ToArray());
+
+        // MarkAllRead only marks non-archived items read; archived unread item preserves IsRead = false
+        var markedCount = service.MarkAllRead();
+        Assert.Equal(1, markedCount);
+        Assert.Equal(0, service.UnreadCount);
+        Assert.True(vm1.IsUnread);
+        Assert.True(service.FindById("wi:2:comment:1")!.IsRead);
+
+        // Unarchive restores item with preserved IsRead = false and updates UnreadCount
+        unreadEvents.Clear();
+        stateEvents.Clear();
+        Assert.True(service.Unarchive("wi:1:comment:1"));
+        Assert.False(vm1.IsArchived);
+        Assert.Null(vm1.ArchivedAtUtc);
+        Assert.True(vm1.IsUnread);
+        Assert.Equal(1, service.UnreadCount);
+        Assert.Single(unreadEvents);
+        Assert.Equal((0, 1), (unreadEvents[0].PreviousCount, unreadEvents[0].CurrentCount));
+        Assert.Contains(stateEvents, e => e.Reason == "Unarchived" && e.Mention.Id == "wi:1:comment:1");
+        Assert.Equal(2, historyVm.TotalCount);
+        Assert.Equal(1, historyVm.AiCount);
+
+        // Reload from store preserves archive state
+        using var reloadedService = CreateService(timeProvider, out _, out _);
+        service.Archive("wi:2:comment:1");
+        reloadedService.Load();
+        Assert.True(reloadedService.FindById("wi:2:comment:1")!.IsArchived);
+        Assert.False(reloadedService.FindById("wi:1:comment:1")!.IsArchived);
+        Assert.Equal(1, reloadedService.UnreadCount);
+    }
+
+    [Theory]
+    [InlineData(NotificationPriority.Unknown, false, false, "")]
+    [InlineData(NotificationPriority.P0, true, false, "P0")]
+    [InlineData(NotificationPriority.P1, true, false, "P1")]
+    [InlineData(NotificationPriority.P2, true, true, "P2")]
+    [InlineData(NotificationPriority.P3, true, true, "P3")]
+    public void PriorityProperties_OnModelAndViewModel_ComputeFlagsAndBadgeText(
+        NotificationPriority priority,
+        bool expectedHasPriority,
+        bool expectedIsMinorFix,
+        string expectedBadgeText)
+    {
+        var t0 = new DateTimeOffset(2026, 12, 16, 12, 0, 0, TimeSpan.Zero);
+        var notification = CreateNotification("pr:10:comment:1", 10, t0, NotificationSourceKind.PullRequest) with
+        {
+            Priority = priority
+        };
+
+        Assert.Equal(expectedIsMinorFix, notification.IsMinorFix);
+
+        var entry = new NotificationStateEntry
+        {
+            Id = notification.Id,
+            SourceKind = notification.SourceKind,
+            TriageCategory = NotificationTriageCategory.Ai,
+            Priority = priority,
+            ItemId = notification.ItemId,
+            SourceLabel = notification.SourceLabel,
+            Title = notification.Title,
+            MentionedAtUtc = t0,
+            ReceivedAtUtc = t0
+        };
+
+        var vm = MentionNotificationViewModel.FromStateEntry(entry);
+        Assert.Equal(priority, vm.Priority);
+        Assert.Equal(expectedHasPriority, vm.HasPriority);
+        Assert.Equal(expectedIsMinorFix, vm.IsMinorFix);
+        Assert.Equal(expectedBadgeText, vm.PriorityBadgeText);
+        Assert.Equal(priority, vm.ToNotification().Priority);
+        Assert.Equal(priority, vm.ToStateEntry().Priority);
+    }
+
+    [Fact]
+    public void ApplyPriorityAndApplyState_RaiseExpectedPropertyChangedNotifications()
+    {
+        var t0 = new DateTimeOffset(2026, 12, 16, 12, 0, 0, TimeSpan.Zero);
+        var baseEntry = new NotificationStateEntry
+        {
+            Id = "pr:20:comment:1",
+            SourceKind = NotificationSourceKind.PullRequest,
+            Priority = NotificationPriority.Unknown,
+            ItemId = 20,
+            SourceLabel = "PR",
+            Title = "Nitpick",
+            MentionedAtUtc = t0,
+            ReceivedAtUtc = t0
+        };
+
+        var vm = MentionNotificationViewModel.FromStateEntry(baseEntry);
+        var changed = new List<string?>();
+        vm.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+        // Unknown -> P2: Priority, PriorityBadgeText, HasPriority, IsMinorFix all change
+        vm.ApplyPriority(NotificationPriority.P2);
+        Assert.Equal(NotificationPriority.P2, vm.Priority);
+        Assert.Equal("P2", vm.PriorityBadgeText);
+        Assert.True(vm.HasPriority);
+        Assert.True(vm.IsMinorFix);
+        Assert.Contains(nameof(MentionNotificationViewModel.Priority), changed);
+        Assert.Contains(nameof(MentionNotificationViewModel.PriorityBadgeText), changed);
+        Assert.Contains(nameof(MentionNotificationViewModel.HasPriority), changed);
+        Assert.Contains(nameof(MentionNotificationViewModel.IsMinorFix), changed);
+
+        // P2 -> P3: HasPriority (true->true) and IsMinorFix (true->true) do NOT re-raise
+        changed.Clear();
+        vm.ApplyState(baseEntry with { Priority = NotificationPriority.P3 });
+        Assert.Equal(NotificationPriority.P3, vm.Priority);
+        Assert.Equal("P3", vm.PriorityBadgeText);
+        Assert.Contains(nameof(MentionNotificationViewModel.Priority), changed);
+        Assert.Contains(nameof(MentionNotificationViewModel.PriorityBadgeText), changed);
+        Assert.DoesNotContain(nameof(MentionNotificationViewModel.HasPriority), changed);
+        Assert.DoesNotContain(nameof(MentionNotificationViewModel.IsMinorFix), changed);
+
+        // P3 -> P0: IsMinorFix changes (true->false), HasPriority stays true
+        changed.Clear();
+        vm.ApplyPriority(NotificationPriority.P0);
+        Assert.False(vm.IsMinorFix);
+        Assert.Contains(nameof(MentionNotificationViewModel.Priority), changed);
+        Assert.Contains(nameof(MentionNotificationViewModel.PriorityBadgeText), changed);
+        Assert.Contains(nameof(MentionNotificationViewModel.IsMinorFix), changed);
+        Assert.DoesNotContain(nameof(MentionNotificationViewModel.HasPriority), changed);
+
+        // Same value -> no notifications
+        changed.Clear();
+        vm.ApplyPriority(NotificationPriority.P0);
+        Assert.Empty(changed);
+    }
+
+    [Fact]
+    public void UpdateTriageResult_And_UpdateTriageResults_PersistAndUpdatePriority()
+    {
+        var t0 = new DateTimeOffset(2026, 12, 16, 12, 0, 0, TimeSpan.Zero);
+        var timeProvider = new FakeTimeProvider(t0);
+        using var service = CreateService(timeProvider, out _, out _);
+
+        service.AddMentions(
+        [
+            CreateNotification("pr:1:comment:1", 1, t0, NotificationSourceKind.PullRequest) with
+            {
+                Priority = NotificationPriority.P3
+            },
+            CreateNotification("wi:2:comment:1", 2, t0.AddMinutes(1))
+        ]);
+
+        Assert.Equal(NotificationPriority.P3, service.FindById("pr:1:comment:1")!.Priority);
+        Assert.Equal(NotificationPriority.Unknown, service.FindById("wi:2:comment:1")!.Priority);
+
+        Assert.True(service.UpdateTriageResult(
+            "pr:1:comment:1",
+            NotificationTriageCategory.Ai,
+            ["Alice"],
+            NotificationPriority.P2));
+
+        Assert.Equal(NotificationPriority.P2, service.FindById("pr:1:comment:1")!.Priority);
+
+        var updatedCount = service.UpdateTriageResults(
+            new Dictionary<string, Addor.Core.Triage.NotificationTriageResult>
+            {
+                ["wi:2:comment:1"] = new(NotificationTriageCategory.H00man, ["Bob"], NotificationPriority.P0)
+            });
+
+        Assert.Equal(1, updatedCount);
+        Assert.Equal(NotificationPriority.P0, service.FindById("wi:2:comment:1")!.Priority);
+
+        using var reloaded = CreateService(timeProvider, out _, out _);
+        reloaded.Load();
+        Assert.Equal(NotificationPriority.P2, reloaded.FindById("pr:1:comment:1")!.Priority);
+        Assert.Equal(NotificationPriority.P0, reloaded.FindById("wi:2:comment:1")!.Priority);
+    }
+
     private NotificationService CreateService(
         FakeTimeProvider timeProvider,
         out FakeBrowserLauncher browserLauncher,

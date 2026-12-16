@@ -77,6 +77,14 @@
     <SolidColorBrush x:Key="TriageBadgeH00manTextBrush" Color="#C2410C" />
     <SolidColorBrush x:Key="TriageBadgeH00manBorderBrush" Color="#FDBA74" />
 
+    <!-- Priority Badges -->
+    <SolidColorBrush x:Key="PriorityBadgeHighBackgroundBrush" Color="#FFE4E6" />
+    <SolidColorBrush x:Key="PriorityBadgeHighTextBrush" Color="#BE123C" />
+    <SolidColorBrush x:Key="PriorityBadgeHighBorderBrush" Color="#FDA4AF" />
+    <SolidColorBrush x:Key="PriorityBadgeMinorBackgroundBrush" Color="#E0F2FE" />
+    <SolidColorBrush x:Key="PriorityBadgeMinorTextBrush" Color="#0369A1" />
+    <SolidColorBrush x:Key="PriorityBadgeMinorBorderBrush" Color="#7DD3FC" />
+
     <!-- Participant / Team Tags -->
     <SolidColorBrush x:Key="TagBadgeBackgroundBrush" Color="#F1F5F9" />
     <SolidColorBrush x:Key="TagBadgeTextBrush" Color="#334155" />

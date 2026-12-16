@@ -82,6 +82,8 @@ public sealed class TrayController : ITrayController
 
     public event EventHandler? RecentMentionsRequested;
 
+    public event EventHandler? NotificationWorkspaceRequested;
+
     public event EventHandler? SettingsRequested;
 
     public event EventHandler? RunAzLoginRequested;
@@ -407,6 +409,9 @@ public sealed class TrayController : ITrayController
         var recentMentionsItem = new ToolStripMenuItem("Recent Mentions") { Name = "RecentMentions" };
         recentMentionsItem.Click += (_, _) => DispatchAction(TrayAction.RecentMentions);
 
+        var notificationWorkspaceItem = new ToolStripMenuItem("Notification Workspace") { Name = "NotificationWorkspace" };
+        notificationWorkspaceItem.Click += (_, _) => DispatchAction(TrayAction.NotificationWorkspace);
+
         var snooze15mItem = new ToolStripMenuItem("15 minutes") { Name = "Snooze15m" };
         snooze15mItem.Click += (_, _) => Snooze(SnoozePreset.FifteenMinutes);
 
@@ -451,6 +456,7 @@ public sealed class TrayController : ITrayController
             [
                 checkNowItem,
                 recentMentionsItem,
+                notificationWorkspaceItem,
                 new ToolStripSeparator(),
                 snoozeMenu,
                 new ToolStripSeparator(),
@@ -500,6 +506,9 @@ public sealed class TrayController : ITrayController
                 break;
             case TrayAction.RecentMentions:
                 RecentMentionsRequested?.Invoke(this, EventArgs.Empty);
+                break;
+            case TrayAction.NotificationWorkspace:
+                NotificationWorkspaceRequested?.Invoke(this, EventArgs.Empty);
                 break;
             case TrayAction.Settings:
                 SettingsRequested?.Invoke(this, EventArgs.Empty);

@@ -32,7 +32,7 @@ public sealed class TrayControllerTests
         Assert.NotNull(menu);
         var menuItems = menu.Items.OfType<ToolStripMenuItem>().ToList();
         Assert.Equal(
-            ["CheckNow", "RecentMentions", "Snooze", "Settings", "RunAzLogin", "OpenLogs", "Exit"],
+            ["CheckNow", "RecentMentions", "NotificationWorkspace", "Snooze", "Settings", "RunAzLogin", "OpenLogs", "Exit"],
             menuItems.Select(x => x.Name ?? string.Empty).ToArray());
 
         var snoozeMenu = menuItems.Single(x => x.Name == "Snooze");
@@ -231,6 +231,7 @@ public sealed class TrayControllerTests
         var actions = new List<TrayAction>();
         var checkNowCount = 0;
         var recentMentionsCount = 0;
+        var notificationWorkspaceCount = 0;
         var settingsCount = 0;
         var runAzLoginCount = 0;
         var openLogsCount = 0;
@@ -239,6 +240,7 @@ public sealed class TrayControllerTests
         controller.ActionRequested += (_, e) => actions.Add(e.Action);
         controller.CheckNowRequested += (_, _) => checkNowCount++;
         controller.RecentMentionsRequested += (_, _) => recentMentionsCount++;
+        controller.NotificationWorkspaceRequested += (_, _) => notificationWorkspaceCount++;
         controller.SettingsRequested += (_, _) => settingsCount++;
         controller.RunAzLoginRequested += (_, _) => runAzLoginCount++;
         controller.OpenLogsRequested += (_, _) => openLogsCount++;
@@ -247,6 +249,7 @@ public sealed class TrayControllerTests
         var menu = controller.ContextMenu!;
         FindMenuItem(menu, "CheckNow").PerformClick();
         FindMenuItem(menu, "RecentMentions").PerformClick();
+        FindMenuItem(menu, "NotificationWorkspace").PerformClick();
         FindMenuItem(menu, "Settings").PerformClick();
         FindMenuItem(menu, "RunAzLogin").PerformClick();
         FindMenuItem(menu, "OpenLogs").PerformClick();
@@ -254,12 +257,13 @@ public sealed class TrayControllerTests
 
         Assert.Equal(1, checkNowCount);
         Assert.Equal(1, recentMentionsCount);
+        Assert.Equal(1, notificationWorkspaceCount);
         Assert.Equal(1, settingsCount);
         Assert.Equal(1, runAzLoginCount);
         Assert.Equal(1, openLogsCount);
         Assert.Equal(1, exitCount);
         Assert.Equal(
-            [TrayAction.CheckNow, TrayAction.RecentMentions, TrayAction.Settings, TrayAction.RunAzLogin, TrayAction.OpenLogs, TrayAction.Exit],
+            [TrayAction.CheckNow, TrayAction.RecentMentions, TrayAction.NotificationWorkspace, TrayAction.Settings, TrayAction.RunAzLogin, TrayAction.OpenLogs, TrayAction.Exit],
             actions);
 
         // Snooze submenu items

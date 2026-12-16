@@ -34,7 +34,8 @@ public static class AppHostBuilder
         string? configFilePath = null,
         string? seenMentionsFilePath = null,
         string? notificationStateFilePath = null,
-        string? workItemAssignmentsFilePath = null)
+        string? workItemAssignmentsFilePath = null,
+        string? workspaceWindowStateFilePath = null)
     {
         var resolvedLogDirectory = string.IsNullOrWhiteSpace(logDirectory)
             ? AppPaths.DefaultLogsDirectory
@@ -52,7 +53,8 @@ public static class AppHostBuilder
                     configFilePath: configFilePath,
                     seenMentionsFilePath: seenMentionsFilePath,
                     notificationStateFilePath: notificationStateFilePath,
-                    workItemAssignmentsFilePath: workItemAssignmentsFilePath);
+                    workItemAssignmentsFilePath: workItemAssignmentsFilePath,
+                    workspaceWindowStateFilePath: workspaceWindowStateFilePath);
 
                 // Windows / WPF / WinForms / UWP implementations
                 services.AddSingleton<IUiThreadDispatcher, WpfUiThreadDispatcher>();
@@ -80,6 +82,15 @@ public static class AppHostBuilder
                     new WindowsNativeToastAdapter(
                         sp.GetRequiredService<INotificationService>(),
                         sp.GetRequiredService<ILogger<WindowsNativeToastAdapter>>()));
+                services.AddSingleton<INotificationWorkspaceService>(sp =>
+                    new NotificationWorkspaceService(
+                        sp.GetRequiredService<INotificationService>(),
+                        sp.GetRequiredService<IWorkspaceWindowStateStore>(),
+                        sp.GetRequiredService<IUiThreadDispatcher>(),
+                        triageService: sp.GetRequiredService<INotificationTriageService>(),
+                        retargetDialogService: sp.GetRequiredService<IClaudeRetargetDialogService>(),
+                        themeService: sp.GetRequiredService<IThemeService>(),
+                        logger: sp.GetRequiredService<ILogger<NotificationWorkspaceService>>()));
                 services.AddSingleton<IMentionHistoryPopoverService>(sp =>
                     new MentionHistoryPopoverService(
                         sp.GetRequiredService<INotificationService>(),
@@ -87,7 +98,8 @@ public static class AppHostBuilder
                         sp.GetRequiredService<TimeProvider>(),
                         logger: sp.GetRequiredService<ILogger<MentionHistoryPopoverService>>(),
                         triageService: sp.GetRequiredService<INotificationTriageService>(),
-                        retargetDialogService: sp.GetRequiredService<IClaudeRetargetDialogService>()));
+                        retargetDialogService: sp.GetRequiredService<IClaudeRetargetDialogService>(),
+                        workspaceService: sp.GetRequiredService<INotificationWorkspaceService>()));
                 services.AddSingleton<ISettingsWindowService>(sp => new SettingsWindowService(
                     sp.GetRequiredService<IConfigService>(),
                     sp.GetRequiredService<IStartupRegistrationService>(),

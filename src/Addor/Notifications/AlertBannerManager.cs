@@ -9,7 +9,7 @@ namespace Addor.Notifications;
 
 /// <summary>
 /// Coordinates up to <see cref="AlertBannerLayoutCalculator.MaxVisibleBanners"/> stacked corner banners
-/// anchored to the bottom-right of the desktop work area, with FIFO queueing and overflow reporting.
+/// anchored to the bottom-right of the desktop work area, with PR grouping, FIFO queueing, and overflow reporting.
 /// </summary>
 public sealed class AlertBannerManager : IAlertBannerManager
 {
@@ -25,7 +25,7 @@ public sealed class AlertBannerManager : IAlertBannerManager
     private readonly IClaudeRetargetDialogService? _retargetDialogService;
 
     private readonly List<VisibleBannerEntry> _visibleBanners = [];
-    private readonly List<MentionNotificationViewModel> _queuedMentions = [];
+    private readonly List<QueuedBannerEntry> _queuedMentions = [];
     private ITimer? _timestampRefreshTimer;
     private int _disposed;
 
@@ -78,6 +78,12 @@ public sealed class AlertBannerManager : IAlertBannerManager
             return;
         }
 
+        var groups = AlertBannerGrouper.GroupBatch(snapshot);
+        if (groups.Count == 0)
+        {
+            return;
+        }
+
         _uiDispatcher.Invoke(() =>
         {
             if (IsDisposed)
@@ -86,31 +92,62 @@ public sealed class AlertBannerManager : IAlertBannerManager
             }
 
             var newlyShown = new List<VisibleBannerEntry>();
+            var mergedIntoVisible = false;
+            var nowUtc = _timeProvider.GetUtcNow();
 
-            foreach (var mention in snapshot)
+            foreach (var group in groups)
             {
-                if (IsDisposed || string.IsNullOrWhiteSpace(mention.Id))
+                if (IsDisposed)
+                {
+                    break;
+                }
+
+                var newMentions = group.Mentions
+                    .Where(m => !IsAlreadyTrackedLocked(m.Id))
+                    .ToList();
+                if (newMentions.Count == 0)
                 {
                     continue;
                 }
 
-                if (IsAlreadyTrackedLocked(mention.Id))
+                if (group.Key.IsGrouped)
                 {
-                    continue;
+                    var existingVisible = _visibleBanners.FirstOrDefault(
+                        v => !v.IsClosing && v.GroupKey == group.Key);
+                    if (existingVisible is not null)
+                    {
+                        if (existingVisible.ViewModel.MergeNotifications(newMentions, nowUtc) > 0)
+                        {
+                            mergedIntoVisible = true;
+                            if (_autoDismissDuration.HasValue && !existingVisible.ViewModel.IsPeekExpanded)
+                            {
+                                StartAutoDismissTimer(existingVisible);
+                            }
+                        }
+
+                        continue;
+                    }
+
+                    var existingQueued = _queuedMentions.FirstOrDefault(q => q.GroupKey == group.Key);
+                    if (existingQueued is not null)
+                    {
+                        existingQueued.Merge(newMentions);
+                        continue;
+                    }
                 }
 
                 if (_visibleBanners.Count < AlertBannerLayoutCalculator.MaxVisibleBanners)
                 {
-                    var entry = CreateAndStageVisibleBanner(mention);
+                    var entry = CreateAndStageVisibleBanner(group.Key, newMentions);
                     newlyShown.Add(entry);
                 }
                 else
                 {
-                    _queuedMentions.Add(mention);
+                    _queuedMentions.Add(new QueuedBannerEntry(group.Key, newMentions));
                 }
             }
 
-            if (newlyShown.Count == 0 && _visibleBanners.Count == 0)
+            if (newlyShown.Count == 0 && !mergedIntoVisible && _visibleBanners.Count == 0)
             {
                 return;
             }
@@ -119,7 +156,7 @@ public sealed class AlertBannerManager : IAlertBannerManager
             RepositionVisibleBanners();
             ShowAndArmVisibleEntries(newlyShown);
 
-            if (newlyShown.Count > 0)
+            if (newlyShown.Count > 0 || mergedIntoVisible)
             {
                 RepositionVisibleBanners();
                 EnsureTimestampTimerRunning();
@@ -238,8 +275,31 @@ public sealed class AlertBannerManager : IAlertBannerManager
             return;
         }
 
-        _notificationService.Dismiss(mentionId);
-        RemoveMentionFromUi(mentionId);
+        string[] idsToDismiss = [];
+        _uiDispatcher.Invoke(() =>
+        {
+            if (IsDisposed)
+            {
+                return;
+            }
+
+            var entry = _visibleBanners.FirstOrDefault(v => v.ViewModel.ContainsMention(mentionId));
+            if (entry is not null)
+            {
+                idsToDismiss = entry.ViewModel.Mentions.Select(m => m.Id).ToArray();
+                CloseVisibleBannerEntry(entry);
+            }
+            else
+            {
+                idsToDismiss = [mentionId];
+                RemoveMentionFromUi(mentionId);
+            }
+        });
+
+        foreach (var id in idsToDismiss)
+        {
+            _notificationService.Dismiss(id);
+        }
     }
 
     private void HandleRetargetToClaudeAction(string mentionId)
@@ -249,10 +309,13 @@ public sealed class AlertBannerManager : IAlertBannerManager
             return;
         }
 
+        var normalizedId = mentionId.Trim();
         var mention = _visibleBanners
-            .FirstOrDefault(e => string.Equals(e.Mention.Id, mentionId, StringComparison.Ordinal))
-            ?.Mention
-            ?? _queuedMentions.FirstOrDefault(m => string.Equals(m.Id, mentionId, StringComparison.Ordinal));
+            .SelectMany(e => e.ViewModel.Mentions)
+            .FirstOrDefault(m => string.Equals(m.Id.Trim(), normalizedId, StringComparison.OrdinalIgnoreCase))
+            ?? _queuedMentions
+                .SelectMany(q => q.Mentions)
+                .FirstOrDefault(m => string.Equals(m.Id.Trim(), normalizedId, StringComparison.OrdinalIgnoreCase));
         if (mention is null)
         {
             return;
@@ -269,8 +332,31 @@ public sealed class AlertBannerManager : IAlertBannerManager
             return;
         }
 
-        _notificationService.Snooze(mentionId, duration);
-        RemoveMentionFromUi(mentionId);
+        string[] idsToSnooze = [];
+        _uiDispatcher.Invoke(() =>
+        {
+            if (IsDisposed)
+            {
+                return;
+            }
+
+            var entry = _visibleBanners.FirstOrDefault(v => v.ViewModel.ContainsMention(mentionId));
+            if (entry is not null)
+            {
+                idsToSnooze = entry.ViewModel.Mentions.Select(m => m.Id).ToArray();
+                CloseVisibleBannerEntry(entry);
+            }
+            else
+            {
+                idsToSnooze = [mentionId];
+                RemoveMentionFromUi(mentionId);
+            }
+        });
+
+        foreach (var id in idsToSnooze)
+        {
+            _notificationService.Snooze(id, duration);
+        }
     }
 
     private void HandlePeekToggled(string mentionId, bool isExpanded)
@@ -288,7 +374,7 @@ public sealed class AlertBannerManager : IAlertBannerManager
             }
 
             var entry = _visibleBanners.FirstOrDefault(
-                v => string.Equals(v.Mention.Id, mentionId, StringComparison.OrdinalIgnoreCase));
+                v => v.ViewModel.ContainsMention(mentionId));
             if (entry is null || entry.IsClosing)
             {
                 return;
@@ -310,10 +396,12 @@ public sealed class AlertBannerManager : IAlertBannerManager
         });
     }
 
-    private VisibleBannerEntry CreateAndStageVisibleBanner(MentionNotificationViewModel mention)
+    private VisibleBannerEntry CreateAndStageVisibleBanner(
+        AlertBannerGroupKey groupKey,
+        IReadOnlyList<MentionNotificationViewModel> mentions)
     {
         var viewModel = new AlertBannerViewModel(
-            mention,
+            mentions,
             _timeProvider.GetUtcNow(),
             HandleOpenAction,
             HandleDismissAction,
@@ -322,7 +410,7 @@ public sealed class AlertBannerManager : IAlertBannerManager
             _retargetDialogService is null ? null : HandleRetargetToClaudeAction);
 
         var handle = _windowFactory(viewModel);
-        var entry = new VisibleBannerEntry(mention, viewModel, handle);
+        var entry = new VisibleBannerEntry(groupKey, viewModel, handle);
         entry.AttachHandlers(
             (_, _) => OnBannerHandleClosed(entry),
             (_, _) => OnBannerHandleSizeChanged(entry));
@@ -378,34 +466,73 @@ public sealed class AlertBannerManager : IAlertBannerManager
         });
     }
 
+    private bool CloseVisibleBannerEntry(VisibleBannerEntry entry)
+    {
+        if (!_visibleBanners.Remove(entry))
+        {
+            return false;
+        }
+
+        entry.IsClosing = true;
+        entry.StopAutoDismissTimer();
+        entry.DetachHandlers();
+        entry.Handle.Close();
+
+        var promoted = PromoteQueuedBanners();
+        UpdateOverflowIndicators();
+        RepositionVisibleBanners();
+        ShowPromotedBanners(promoted);
+        StopTimestampTimerIfIdle();
+        return true;
+    }
+
     private void RemoveMentionFromUi(string mentionId)
     {
+        var normalized = mentionId.Trim();
         var removedVisible = false;
-        var visibleIndex = _visibleBanners.FindIndex(
-            entry => string.Equals(entry.Mention.Id, mentionId, StringComparison.OrdinalIgnoreCase));
+        var updatedVisible = false;
 
-        if (visibleIndex >= 0)
+        for (var i = _visibleBanners.Count - 1; i >= 0; i--)
         {
-            var entry = _visibleBanners[visibleIndex];
-            _visibleBanners.RemoveAt(visibleIndex);
-            entry.IsClosing = true;
-            entry.StopAutoDismissTimer();
-            entry.DetachHandlers();
-            entry.Handle.Close();
-            removedVisible = true;
+            var entry = _visibleBanners[i];
+            if (!entry.ViewModel.ContainsMention(normalized))
+            {
+                continue;
+            }
+
+            entry.ViewModel.RemoveNotification(normalized);
+            if (entry.ViewModel.TotalCommentCount == 0)
+            {
+                _visibleBanners.RemoveAt(i);
+                entry.IsClosing = true;
+                entry.StopAutoDismissTimer();
+                entry.DetachHandlers();
+                entry.Handle.Close();
+                removedVisible = true;
+            }
+            else
+            {
+                updatedVisible = true;
+            }
         }
 
         var removedQueued = false;
         for (var i = _queuedMentions.Count - 1; i >= 0; i--)
         {
-            if (string.Equals(_queuedMentions[i].Id, mentionId, StringComparison.OrdinalIgnoreCase))
+            var queued = _queuedMentions[i];
+            var removedInQueued = queued.Mentions.RemoveAll(
+                m => string.Equals(m.Id.Trim(), normalized, StringComparison.OrdinalIgnoreCase));
+            if (removedInQueued > 0)
             {
-                _queuedMentions.RemoveAt(i);
                 removedQueued = true;
+                if (queued.Mentions.Count == 0)
+                {
+                    _queuedMentions.RemoveAt(i);
+                }
             }
         }
 
-        if (!removedVisible && !removedQueued)
+        if (!removedVisible && !updatedVisible && !removedQueued)
         {
             return;
         }
@@ -426,12 +553,26 @@ public sealed class AlertBannerManager : IAlertBannerManager
             var next = _queuedMentions[0];
             _queuedMentions.RemoveAt(0);
 
-            if (IsAlreadyTrackedVisible(next.Id))
+            var remainingMentions = next.Mentions
+                .Where(m => !IsAlreadyTrackedVisible(m.Id))
+                .ToList();
+            if (remainingMentions.Count == 0)
             {
                 continue;
             }
 
-            promoted.Add(CreateAndStageVisibleBanner(next));
+            if (next.GroupKey.IsGrouped)
+            {
+                var existingVisible = _visibleBanners.FirstOrDefault(
+                    v => !v.IsClosing && v.GroupKey == next.GroupKey);
+                if (existingVisible is not null)
+                {
+                    existingVisible.ViewModel.MergeNotifications(remainingMentions, _timeProvider.GetUtcNow());
+                    continue;
+                }
+            }
+
+            promoted.Add(CreateAndStageVisibleBanner(next.GroupKey, remainingMentions));
         }
 
         return promoted;
@@ -530,12 +671,19 @@ public sealed class AlertBannerManager : IAlertBannerManager
         StopTimestampTimer();
     }
 
-    private bool IsAlreadyTrackedLocked(string mentionId) =>
-        IsAlreadyTrackedVisible(mentionId) ||
-        _queuedMentions.Any(m => string.Equals(m.Id, mentionId, StringComparison.OrdinalIgnoreCase));
+    private bool IsAlreadyTrackedLocked(string mentionId)
+    {
+        var normalized = mentionId.Trim();
+        return IsAlreadyTrackedVisible(normalized) ||
+            _queuedMentions.Any(q => q.Mentions.Any(
+                m => string.Equals(m.Id.Trim(), normalized, StringComparison.OrdinalIgnoreCase)));
+    }
 
-    private bool IsAlreadyTrackedVisible(string mentionId) =>
-        _visibleBanners.Any(v => string.Equals(v.Mention.Id, mentionId, StringComparison.OrdinalIgnoreCase));
+    private bool IsAlreadyTrackedVisible(string mentionId)
+    {
+        var normalized = mentionId.Trim();
+        return _visibleBanners.Any(v => v.ViewModel.ContainsMention(normalized));
+    }
 
     private void EnsureTimestampTimerRunning()
     {
@@ -641,7 +789,7 @@ public sealed class AlertBannerManager : IAlertBannerManager
         entry.RemainingAutoDismiss = remaining;
         if (remaining == TimeSpan.Zero)
         {
-            RemoveMentionFromUi(entry.Mention.Id);
+            CloseVisibleBannerEntry(entry);
             return;
         }
 
@@ -680,7 +828,7 @@ public sealed class AlertBannerManager : IAlertBannerManager
                 return;
             }
 
-            RemoveMentionFromUi(entry.Mention.Id);
+            CloseVisibleBannerEntry(entry);
         });
     }
 
@@ -690,15 +838,50 @@ public sealed class AlertBannerManager : IAlertBannerManager
         return new BannerRect(workArea.Left, workArea.Top, workArea.Width, workArea.Height);
     }
 
+    private sealed class QueuedBannerEntry(
+        AlertBannerGroupKey groupKey,
+        IEnumerable<MentionNotificationViewModel> mentions)
+    {
+        public AlertBannerGroupKey GroupKey { get; } = groupKey;
+
+        public List<MentionNotificationViewModel> Mentions { get; } = [.. mentions];
+
+        public int Merge(IEnumerable<MentionNotificationViewModel> incoming)
+        {
+            var seen = new HashSet<string>(
+                Mentions.Select(m => m.Id.Trim()),
+                StringComparer.OrdinalIgnoreCase);
+            var added = 0;
+
+            foreach (var item in incoming)
+            {
+                if (item is null || string.IsNullOrWhiteSpace(item.Id))
+                {
+                    continue;
+                }
+
+                if (seen.Add(item.Id.Trim()))
+                {
+                    Mentions.Add(item);
+                    added++;
+                }
+            }
+
+            return added;
+        }
+    }
+
     private sealed class VisibleBannerEntry(
-        MentionNotificationViewModel mention,
+        AlertBannerGroupKey groupKey,
         AlertBannerViewModel viewModel,
         IAlertBannerWindowHandle handle)
     {
         private EventHandler? _closedHandler;
         private EventHandler? _sizeChangedHandler;
 
-        public MentionNotificationViewModel Mention { get; } = mention;
+        public AlertBannerGroupKey GroupKey { get; } = groupKey;
+
+        public MentionNotificationViewModel Mention => ViewModel.Mention;
 
         public AlertBannerViewModel ViewModel { get; } = viewModel;
 

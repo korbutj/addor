@@ -6,7 +6,9 @@ namespace Addor.Core.Auth;
 public sealed record ProcessRunRequest(
     string FileName,
     IReadOnlyList<string> Arguments,
-    TimeSpan Timeout);
+    TimeSpan Timeout,
+    string? StandardInput = null,
+    string? WorkingDirectory = null);
 
 /// <summary>
 /// Captures the exit status and standard streams of a completed process.

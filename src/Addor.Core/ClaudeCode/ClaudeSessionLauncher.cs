@@ -54,9 +54,12 @@ public sealed class ClaudeSessionLauncher : IClaudeSessionLauncher
             return ClaudeLaunchResult.Failure($"Target directory does not exist: {workingDirectory}");
         }
 
-        var claudeCliCommand = string.IsNullOrWhiteSpace(request.ClaudeCliCommand)
-            ? AppConfig.DefaultClaudeCliCommand
+        var cliCommand = string.IsNullOrWhiteSpace(request.ClaudeCliCommand)
+            ? (request.Agent == RetargetAgent.Codex
+                ? AppConfig.DefaultCodexCliCommand
+                : AppConfig.DefaultClaudeCliCommand)
             : request.ClaudeCliCommand.Trim();
+        var model = string.IsNullOrWhiteSpace(request.Model) ? null : request.Model.Trim();
 
         var terminalExe = ResolveTerminalExecutable(request.TerminalPreference, out var resolveError);
         if (terminalExe is null)
@@ -73,14 +76,16 @@ public sealed class ClaudeSessionLauncher : IClaudeSessionLauncher
         if (hasPrompt)
         {
             tempPromptFile = WritePromptTempFile(request.Prompt);
-            var bootstrapScript = BuildPowerShellBootstrapScript(tempPromptFile, claudeCliCommand);
+            var bootstrapScript = BuildPowerShellBootstrapScript(tempPromptFile, cliCommand, request.Agent, model);
             encodedCommand = Convert.ToBase64String(Encoding.Unicode.GetBytes(bootstrapScript));
         }
 
         var arguments = BuildTerminalArguments(
             terminalExe,
             workingDirectory,
-            claudeCliCommand,
+            cliCommand,
+            request.Agent,
+            model,
             hasPrompt ? request.Prompt : null,
             encodedCommand);
 
@@ -93,10 +98,12 @@ public sealed class ClaudeSessionLauncher : IClaudeSessionLauncher
         };
 
         _logger.LogInformation(
-            "Launching Claude Code session via {Terminal} in {WorkingDirectory} (hasPrompt={HasPrompt}).",
+            "Launching {Agent} session via {Terminal} in {WorkingDirectory} (hasPrompt={HasPrompt}, model={Model}).",
+            request.Agent,
             terminalExe,
             workingDirectory,
-            hasPrompt);
+            hasPrompt,
+            model ?? "(default)");
 
         if (!_processStarter.TryStart(startInfo, out var startError))
         {
@@ -199,7 +206,9 @@ public sealed class ClaudeSessionLauncher : IClaudeSessionLauncher
     private string BuildTerminalArguments(
         string terminalExe,
         string workingDirectory,
-        string claudeCliCommand,
+        string cliCommand,
+        RetargetAgent agent,
+        string? model,
         string? prompt,
         string? encodedCommand)
     {
@@ -210,25 +219,27 @@ public sealed class ClaudeSessionLauncher : IClaudeSessionLauncher
             var quotedDir = QuoteWindowsArg(workingDirectory);
             if (psExe is not null)
             {
-                var psArgs = BuildPowerShellArguments(claudeCliCommand, encodedCommand, includeNoExit: true);
+                var psArgs = BuildPowerShellArguments(cliCommand, agent, model, encodedCommand, includeNoExit: true);
                 return $"-w new -d {quotedDir} {psExe} {psArgs}";
             }
 
-            var cmdArgs = BuildCmdArguments(claudeCliCommand, prompt, psExe: null, encodedCommand: null);
+            var cmdArgs = BuildCmdArguments(cliCommand, agent, model, prompt, psExe: null, encodedCommand: null);
             return $"-w new -d {quotedDir} {CmdExe} {cmdArgs}";
         }
 
         if (string.Equals(terminalExe, PowerShellCoreExe, StringComparison.OrdinalIgnoreCase) ||
             string.Equals(terminalExe, WindowsPowerShellExe, StringComparison.OrdinalIgnoreCase))
         {
-            return BuildPowerShellArguments(claudeCliCommand, encodedCommand, includeNoExit: true);
+            return BuildPowerShellArguments(cliCommand, agent, model, encodedCommand, includeNoExit: true);
         }
 
-        return BuildCmdArguments(claudeCliCommand, prompt, psExe, encodedCommand);
+        return BuildCmdArguments(cliCommand, agent, model, prompt, psExe, encodedCommand);
     }
 
     private static string BuildPowerShellArguments(
-        string claudeCliCommand,
+        string cliCommand,
+        RetargetAgent agent,
+        string? model,
         string? encodedCommand,
         bool includeNoExit)
     {
@@ -238,30 +249,38 @@ public sealed class ClaudeSessionLauncher : IClaudeSessionLauncher
             return $"{noExitFlag}-NoProfile -EncodedCommand {encodedCommand}";
         }
 
-        var interactiveCommand = $"& '{EscapePowerShellSingleQuoted(claudeCliCommand)}'";
+        var modelArgs = BuildPowerShellModelArgs(agent, model);
+        var interactiveCommand = $"& '{EscapePowerShellSingleQuoted(cliCommand)}'{modelArgs}";
         var encodedInteractive = Convert.ToBase64String(Encoding.Unicode.GetBytes(interactiveCommand));
         return $"{noExitFlag}-NoProfile -EncodedCommand {encodedInteractive}";
     }
 
     private static string BuildCmdArguments(
-        string claudeCliCommand,
+        string cliCommand,
+        RetargetAgent agent,
+        string? model,
         string? prompt,
         string? psExe,
         string? encodedCommand)
     {
         if (!string.IsNullOrWhiteSpace(encodedCommand) && psExe is not null)
         {
-            var psArgs = BuildPowerShellArguments(claudeCliCommand, encodedCommand, includeNoExit: false);
+            var psArgs = BuildPowerShellArguments(cliCommand, agent, model, encodedCommand, includeNoExit: false);
             return $"/k {psExe} {psArgs}";
         }
 
+        var modelFlag = GetModelFlag(agent);
+        var modelPart = !string.IsNullOrWhiteSpace(model)
+            ? $" {modelFlag} {QuoteWindowsArg(model)}"
+            : string.Empty;
+
         if (string.IsNullOrWhiteSpace(prompt))
         {
-            return $"/k {QuoteWindowsArg(claudeCliCommand)}";
+            return $"/k {QuoteWindowsArg(cliCommand)}{modelPart}";
         }
 
         var singleLinePrompt = prompt.Replace("\r\n", " ").Replace('\n', ' ').Replace('\r', ' ');
-        return $"/k {QuoteWindowsArg(claudeCliCommand)} {QuoteWindowsArg(singleLinePrompt)}";
+        return $"/k {QuoteWindowsArg(cliCommand)}{modelPart} {QuoteWindowsArg(singleLinePrompt)}";
     }
 
     private string WritePromptTempFile(string prompt)
@@ -272,16 +291,38 @@ public sealed class ClaudeSessionLauncher : IClaudeSessionLauncher
         return path;
     }
 
-    private static string BuildPowerShellBootstrapScript(string tempPromptFile, string claudeCliCommand)
+    private static string BuildPowerShellBootstrapScript(
+        string tempPromptFile,
+        string cliCommand,
+        RetargetAgent agent,
+        string? model)
     {
         var escapedFile = EscapePowerShellSingleQuoted(tempPromptFile);
-        var escapedCli = EscapePowerShellSingleQuoted(claudeCliCommand);
+        var escapedCli = EscapePowerShellSingleQuoted(cliCommand);
+        var modelArgs = BuildPowerShellModelArgs(agent, model);
         return string.Join(
             "\n",
             $"$p = Get-Content -LiteralPath '{escapedFile}' -Raw -Encoding UTF8",
             $"Remove-Item -LiteralPath '{escapedFile}' -ErrorAction SilentlyContinue",
-            $"& '{escapedCli}' $p");
+            $"& '{escapedCli}'{modelArgs} $p");
     }
+
+    private static string BuildPowerShellModelArgs(RetargetAgent agent, string? model)
+    {
+        if (string.IsNullOrWhiteSpace(model))
+        {
+            return string.Empty;
+        }
+
+        var flag = GetModelFlag(agent);
+        return $" '{flag}' '{EscapePowerShellSingleQuoted(model)}'";
+    }
+
+    private static string GetModelFlag(RetargetAgent agent) => agent switch
+    {
+        RetargetAgent.Codex => "-m",
+        _ => "--model"
+    };
 
     private static string EscapePowerShellSingleQuoted(string value) =>
         value.Replace("'", "''");

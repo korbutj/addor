@@ -236,18 +236,20 @@ public sealed class NotificationTaggingTests : IDisposable
         });
 
         var classifier = new StubTriageClassifier(
-            new NotificationTriageResult(NotificationTriageCategory.H00man, ["Team XYZ", "Eric"]));
+            new NotificationTriageResult(NotificationTriageCategory.H00man, ["Team XYZ", "Eric"], NotificationPriority.P1));
 
         using var triageService = new NotificationTriageService(notificationService, classifier, configService);
         var category = await triageService.RetriageItemAsync("wi-707-comment-1");
 
         Assert.Equal(NotificationTriageCategory.H00man, category);
+        Assert.Equal(NotificationPriority.P1, vm.Priority);
         Assert.Equal(["John Nowak", "Seth", "Team XYZ", "Eric"], vm.Tags);
 
         // Reload from disk to verify persistence.
         using var reloadedService = new NotificationService(new JsonNotificationStateStore(statePath), new NoOpBrowserLauncher());
         reloadedService.Load();
         var reloadedVm = Assert.Single(reloadedService.Mentions);
+        Assert.Equal(NotificationPriority.P1, reloadedVm.Priority);
         Assert.Equal(["John Nowak", "Seth", "Team XYZ", "Eric"], reloadedVm.Tags);
     }
 

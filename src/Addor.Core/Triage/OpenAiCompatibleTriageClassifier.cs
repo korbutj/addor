@@ -1,9 +1,7 @@
 using System.Diagnostics;
 using System.Net.Http;
-using System.Net.Http.Headers;
-using System.Text;
-using System.Text.Json;
-using System.Text.Json.Serialization;
+using Addor.Core.Auth;
+using Addor.Core.Configuration;
 using Addor.Core.Notifications;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -11,7 +9,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Addor.Core.Triage;
 
 /// <summary>
-/// Notification triage classifier that queries an OpenAI-compatible local chat completions endpoint.
+/// Notification triage classifier that queries Local OpenAI-compatible, OpenAI, Anthropic, or local CLI providers.
 /// </summary>
 public sealed class OpenAiCompatibleTriageClassifier : INotificationTriageClassifier
 {
@@ -37,15 +35,19 @@ public sealed class OpenAiCompatibleTriageClassifier : INotificationTriageClassi
         """;
 
     /// <summary>
-    /// System prompt instructing the model to classify notifications and extract connected people and team tags as JSON.
+    /// System prompt instructing the model to classify notifications, assign priority, and extract connected people and team tags as JSON.
     /// </summary>
     public const string TaggingSystemPrompt =
         """
-        You classify incoming Azure DevOps notifications as either AI or H00man and extract connected people and team tags.
+        You classify incoming Azure DevOps notifications as either AI or H00man, assign a priority level (P0-P3), and extract connected people and team tags.
 
         Categories:
         - AI: minor or mechanical work redirectable to Claude (such as minor AI PR review comments, small formatting/style/typo/nitpick suggestions, or straightforward mechanical fixes).
         - H00man: items requiring human verification, judgment, or decision-making (such as user story tags, major PR review comments, architecture/design discussions, business requirements, or approvals).
+
+        Priorities:
+        - P0-P1: critical/major issues, architectural/design changes, security/data-loss risks, blocking feedback.
+        - P2-P3: minor code fixes, small refactors, style/nitpicks, typos, straightforward mechanical PR comments.
 
         Tags:
         - Include full names or usernames of people connected to the notification (author/reviewer and anyone mentioned or discussed, e.g. "John Nowak", "Seth", "Eric").
@@ -54,73 +56,48 @@ public sealed class OpenAiCompatibleTriageClassifier : INotificationTriageClassi
 
         Output rules:
         - Respond with ONLY a single-line JSON object and nothing else:
-          {"category":"AI"|"H00man","tags":["Name 1","Team XYZ"]}
+          {"category":"AI"|"H00man","priority":"P0"|"P1"|"P2"|"P3","tags":["Name 1","Team XYZ"]}
         - Whenever you are unsure about category, you MUST always pick H00man.
         """;
 
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase
-    };
-
     private readonly HttpClient _httpClient;
+    private readonly IProcessRunner _processRunner;
     private readonly ILogger<OpenAiCompatibleTriageClassifier> _logger;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="OpenAiCompatibleTriageClassifier"/> class.
     /// </summary>
-    /// <param name="httpClient">Dedicated <see cref="HttpClient"/> for local triage endpoint requests.</param>
+    /// <param name="httpClient">Dedicated <see cref="HttpClient"/> for HTTP triage endpoint requests.</param>
     /// <param name="logger">Optional logger instance.</param>
+    /// <param name="processRunner">Optional process runner for local CLI triage providers.</param>
     public OpenAiCompatibleTriageClassifier(
         HttpClient httpClient,
-        ILogger<OpenAiCompatibleTriageClassifier>? logger = null)
+        ILogger<OpenAiCompatibleTriageClassifier>? logger = null,
+        IProcessRunner? processRunner = null)
     {
         ArgumentNullException.ThrowIfNull(httpClient);
         _httpClient = httpClient;
+        _processRunner = processRunner ?? new HiddenProcessRunner();
         _logger = logger ?? NullLogger<OpenAiCompatibleTriageClassifier>.Instance;
     }
 
     /// <summary>
     /// Builds a validated <c>/chat/completions</c> URI from an <c>http</c> or <c>https</c> endpoint URL.
     /// </summary>
-    public static Uri? BuildChatCompletionsUri(string? endpointUrl)
-    {
-        if (string.IsNullOrWhiteSpace(endpointUrl))
-        {
-            return null;
-        }
+    public static Uri? BuildChatCompletionsUri(string? endpointUrl) =>
+        AiChatCompletionTransport.BuildChatCompletionsUri(endpointUrl);
 
-        if (!Uri.TryCreate(endpointUrl.Trim(), UriKind.Absolute, out var uri))
-        {
-            return null;
-        }
+    /// <summary>
+    /// Builds a validated Anthropic <c>/messages</c> URI from an <c>http</c> or <c>https</c> endpoint URL.
+    /// </summary>
+    public static Uri? BuildAnthropicMessagesUri(string? endpointUrl) =>
+        AiChatCompletionTransport.BuildAnthropicMessagesUri(endpointUrl);
 
-        if (!string.Equals(uri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase) &&
-            !string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
-        {
-            return null;
-        }
-
-        if (string.IsNullOrWhiteSpace(uri.Host))
-        {
-            return null;
-        }
-
-        var builder = new UriBuilder(uri);
-        var trimmedPath = builder.Path.TrimEnd('/');
-        if (trimmedPath.EndsWith("/chat/completions", StringComparison.OrdinalIgnoreCase))
-        {
-            builder.Path = trimmedPath;
-        }
-        else
-        {
-            builder.Path = string.IsNullOrEmpty(trimmedPath)
-                ? "/chat/completions"
-                : $"{trimmedPath}/chat/completions";
-        }
-
-        return builder.Uri;
-    }
+    /// <summary>
+    /// Builds a validated provider-specific request URI from an <c>http</c> or <c>https</c> endpoint URL.
+    /// </summary>
+    public static Uri? BuildRequestUri(TriageProvider provider, string? endpointUrl) =>
+        AiChatCompletionTransport.BuildRequestUri(provider, endpointUrl);
 
     /// <inheritdoc />
     public async Task<NotificationTriageCategory> ClassifyAsync(
@@ -137,24 +114,6 @@ public sealed class OpenAiCompatibleTriageClassifier : INotificationTriageClassi
             return NotificationTriageCategory.H00man;
         }
 
-        var requestUri = BuildChatCompletionsUri(settings.EndpointUrl);
-        if (requestUri is null)
-        {
-            _logger.LogWarning(
-                "Triage endpoint URL '{EndpointUrl}' is invalid; falling back to {FallbackCategory}.",
-                settings.EndpointUrl,
-                settings.FallbackCategory);
-            return settings.FallbackCategory;
-        }
-
-        if (string.IsNullOrWhiteSpace(settings.ModelName))
-        {
-            _logger.LogWarning(
-                "Triage model name is missing; falling back to {FallbackCategory}.",
-                settings.FallbackCategory);
-            return settings.FallbackCategory;
-        }
-
         if (settings.Timeout <= TimeSpan.Zero)
         {
             _logger.LogWarning(
@@ -165,12 +124,11 @@ public sealed class OpenAiCompatibleTriageClassifier : INotificationTriageClassi
         }
 
         var userPrompt = BuildUserPrompt(notification);
-        var result = await SendChatCompletionAsync(
-            requestUri,
-            settings.ModelName.Trim(),
+        var result = await ExecuteCompletionAsync(
+            settings,
+            SystemPrompt,
             userPrompt,
             ClassifyMaxTokens,
-            settings.Timeout,
             cancellationToken).ConfigureAwait(false);
 
         if (!result.Succeeded)
@@ -200,26 +158,27 @@ public sealed class OpenAiCompatibleTriageClassifier : INotificationTriageClassi
 
         if (notification.SourceKind is NotificationSourceKind.WorkItemAssignment or NotificationSourceKind.PullRequestReviewer)
         {
-            return new NotificationTriageResult(NotificationTriageCategory.H00man, deterministicTags);
+            return new NotificationTriageResult(
+                NotificationTriageCategory.H00man,
+                deterministicTags,
+                NotificationPriority.Unknown);
         }
 
-        var requestUri = BuildChatCompletionsUri(settings.EndpointUrl);
-        if (requestUri is null ||
-            string.IsNullOrWhiteSpace(settings.ModelName) ||
-            settings.Timeout <= TimeSpan.Zero)
+        if (settings.Timeout <= TimeSpan.Zero)
         {
-            return new NotificationTriageResult(settings.FallbackCategory, deterministicTags);
+            return new NotificationTriageResult(
+                settings.FallbackCategory,
+                deterministicTags,
+                NotificationPriority.Unknown);
         }
 
         var userPrompt = BuildUserPrompt(notification);
-        var result = await SendChatCompletionAsync(
-            requestUri,
-            settings.ModelName.Trim(),
+        var result = await ExecuteCompletionAsync(
+            settings,
+            TaggingSystemPrompt,
             userPrompt,
             ClassifyAndTagMaxTokens,
-            settings.Timeout,
-            cancellationToken,
-            TaggingSystemPrompt).ConfigureAwait(false);
+            cancellationToken).ConfigureAwait(false);
 
         if (!result.Succeeded)
         {
@@ -228,12 +187,15 @@ public sealed class OpenAiCompatibleTriageClassifier : INotificationTriageClassi
                 notification.Id,
                 result.ErrorMessage,
                 settings.FallbackCategory);
-            return new NotificationTriageResult(settings.FallbackCategory, deterministicTags);
+            return new NotificationTriageResult(
+                settings.FallbackCategory,
+                deterministicTags,
+                NotificationPriority.Unknown);
         }
 
         var parsed = TriageResponseParser.ParseTriageAndTags(result.Content, settings.FallbackCategory);
         var mergedTags = NotificationTagExtractor.MergeTags(deterministicTags, parsed.Tags);
-        return new NotificationTriageResult(parsed.Category, mergedTags);
+        return new NotificationTriageResult(parsed.Category, mergedTags, parsed.Priority);
     }
 
     /// <inheritdoc />
@@ -244,30 +206,40 @@ public sealed class OpenAiCompatibleTriageClassifier : INotificationTriageClassi
         ArgumentNullException.ThrowIfNull(settings);
         cancellationToken.ThrowIfCancellationRequested();
 
-        var requestUri = BuildChatCompletionsUri(settings.EndpointUrl);
-        if (requestUri is null)
-        {
-            return new TriageConnectionTestResult(false, "Endpoint URL must be a valid http or https URL.");
-        }
-
-        if (string.IsNullOrWhiteSpace(settings.ModelName))
-        {
-            return new TriageConnectionTestResult(false, "Model name is required.");
-        }
-
         if (settings.Timeout <= TimeSpan.Zero)
         {
             return new TriageConnectionTestResult(false, "Timeout must be greater than zero.");
         }
 
-        var modelName = settings.ModelName.Trim();
+        if (settings.Provider.IsHttpProvider())
+        {
+            if (BuildRequestUri(settings.Provider, settings.EndpointUrl) is null)
+            {
+                return new TriageConnectionTestResult(false, "Endpoint URL must be a valid http or https URL.");
+            }
+
+            if (string.IsNullOrWhiteSpace(settings.ModelName))
+            {
+                return new TriageConnectionTestResult(false, "Model name is required.");
+            }
+        }
+        else if (settings.Provider.IsCliProvider())
+        {
+            var effectiveCommand = string.IsNullOrWhiteSpace(settings.CliCommand)
+                ? AppConfig.GetDefaultTriageCliCommand(settings.Provider)
+                : settings.CliCommand.Trim();
+            if (string.IsNullOrWhiteSpace(effectiveCommand))
+            {
+                return new TriageConnectionTestResult(false, "CLI command is required.");
+            }
+        }
+
         var stopwatch = Stopwatch.StartNew();
-        var result = await SendChatCompletionAsync(
-            requestUri,
-            modelName,
+        var result = await ExecuteCompletionAsync(
+            settings,
+            SystemPrompt,
             "Connection test: reply with H00man.",
             TestConnectionMaxTokens,
-            settings.Timeout,
             cancellationToken).ConfigureAwait(false);
         stopwatch.Stop();
 
@@ -278,10 +250,65 @@ public sealed class OpenAiCompatibleTriageClassifier : INotificationTriageClassi
         }
 
         var latencyMs = Math.Max(0, (long)Math.Round(elapsed.TotalMilliseconds));
+        var targetLabel = settings.Provider.IsCliProvider()
+            ? (string.IsNullOrWhiteSpace(settings.CliCommand)
+                ? AppConfig.GetDefaultTriageCliCommand(settings.Provider)
+                : settings.CliCommand.Trim())
+            : settings.ModelName.Trim();
+
         return new TriageConnectionTestResult(
             true,
-            $"Connected to '{modelName}' ({latencyMs} ms).",
+            $"Connected to '{targetLabel}' ({latencyMs} ms).",
             elapsed);
+    }
+
+    private Task<AiCompletionCallResult> ExecuteCompletionAsync(
+        TriageEndpointSettings settings,
+        string systemPrompt,
+        string userPrompt,
+        int maxTokens,
+        CancellationToken cancellationToken)
+    {
+        if (settings.Provider.IsCliProvider())
+        {
+            return CliTriageProcessTransport.RunAsync(
+                _processRunner,
+                settings.Provider,
+                settings.CliCommand,
+                settings.CliArguments,
+                settings.CliOutputMode,
+                settings.CliOutputDirectory,
+                settings.ModelName,
+                systemPrompt,
+                userPrompt,
+                settings.Timeout,
+                cancellationToken,
+                settings.CliWorkingDirectory);
+        }
+
+        var requestUri = BuildRequestUri(settings.Provider, settings.EndpointUrl);
+        if (requestUri is null)
+        {
+            return Task.FromResult(AiCompletionCallResult.Failure("Endpoint URL must be a valid http or https URL."));
+        }
+
+        if (string.IsNullOrWhiteSpace(settings.ModelName))
+        {
+            return Task.FromResult(AiCompletionCallResult.Failure("Model name is required."));
+        }
+
+        return AiChatCompletionTransport.SendAsync(
+            _httpClient,
+            settings.Provider,
+            requestUri,
+            settings.ApiKey,
+            settings.ModelName.Trim(),
+            systemPrompt,
+            userPrompt,
+            temperature: 0,
+            maxTokens: maxTokens,
+            settings.Timeout,
+            cancellationToken);
     }
 
     private static string BuildUserPrompt(MentionNotification notification)
@@ -305,125 +332,4 @@ public sealed class OpenAiCompatibleTriageClassifier : INotificationTriageClassi
             {body}
             """;
     }
-
-    private async Task<ChatCompletionCallResult> SendChatCompletionAsync(
-        Uri requestUri,
-        string modelName,
-        string userPrompt,
-        int maxTokens,
-        TimeSpan timeout,
-        CancellationToken cancellationToken,
-        string systemPrompt = SystemPrompt)
-    {
-        var payload = new ChatCompletionRequest(
-            Model: modelName,
-            Temperature: 0,
-            MaxTokens: maxTokens,
-            Messages:
-            [
-                new ChatMessage("system", systemPrompt),
-                new ChatMessage("user", userPrompt)
-            ]);
-
-        var requestJson = JsonSerializer.Serialize(payload, JsonOptions);
-
-        using var timeoutCts = new CancellationTokenSource(timeout);
-        using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCts.Token);
-
-        try
-        {
-            using var request = new HttpRequestMessage(HttpMethod.Post, requestUri)
-            {
-                Content = new StringContent(requestJson, Encoding.UTF8, "application/json")
-            };
-            request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
-
-            using var response = await _httpClient
-                .SendAsync(request, HttpCompletionOption.ResponseContentRead, linkedCts.Token)
-                .ConfigureAwait(false);
-
-            var responseBody = response.Content is null
-                ? string.Empty
-                : await response.Content.ReadAsStringAsync(linkedCts.Token).ConfigureAwait(false);
-
-            if (!response.IsSuccessStatusCode)
-            {
-                var statusCode = (int)response.StatusCode;
-                var reason = response.ReasonPhrase ?? response.StatusCode.ToString();
-                return ChatCompletionCallResult.Failure($"Endpoint returned HTTP {statusCode} ({reason}).");
-            }
-
-            if (!TryExtractMessageContent(responseBody, out var content))
-            {
-                return ChatCompletionCallResult.Failure("Endpoint returned an unexpected JSON response shape.");
-            }
-
-            return ChatCompletionCallResult.Success(content);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (OperationCanceledException)
-        {
-            return ChatCompletionCallResult.Failure($"Request timed out after {timeout.TotalSeconds:0.#}s.");
-        }
-        catch (HttpRequestException ex)
-        {
-            return ChatCompletionCallResult.Failure($"Network error: {ex.Message}");
-        }
-        catch (JsonException ex)
-        {
-            return ChatCompletionCallResult.Failure($"Invalid JSON response: {ex.Message}");
-        }
-    }
-
-    private static bool TryExtractMessageContent(string responseBody, out string? content)
-    {
-        content = null;
-        if (string.IsNullOrWhiteSpace(responseBody))
-        {
-            return false;
-        }
-
-        using var document = JsonDocument.Parse(responseBody);
-        var root = document.RootElement;
-        if (root.ValueKind != JsonValueKind.Object ||
-            !root.TryGetProperty("choices", out var choicesElement) ||
-            choicesElement.ValueKind != JsonValueKind.Array ||
-            choicesElement.GetArrayLength() == 0)
-        {
-            return false;
-        }
-
-        var firstChoice = choicesElement[0];
-        if (firstChoice.ValueKind != JsonValueKind.Object ||
-            !firstChoice.TryGetProperty("message", out var messageElement) ||
-            messageElement.ValueKind != JsonValueKind.Object ||
-            !messageElement.TryGetProperty("content", out var contentElement) ||
-            contentElement.ValueKind != JsonValueKind.String)
-        {
-            return false;
-        }
-
-        content = contentElement.GetString();
-        return content is not null;
-    }
-
-    private readonly record struct ChatCompletionCallResult(bool Succeeded, string? Content, string? ErrorMessage)
-    {
-        public static ChatCompletionCallResult Success(string? content) => new(true, content, null);
-
-        public static ChatCompletionCallResult Failure(string errorMessage) => new(false, null, errorMessage);
-    }
-
-    private sealed record ChatCompletionRequest(
-        [property: JsonPropertyName("model")] string Model,
-        [property: JsonPropertyName("temperature")] int Temperature,
-        [property: JsonPropertyName("max_tokens")] int MaxTokens,
-        [property: JsonPropertyName("messages")] IReadOnlyList<ChatMessage> Messages);
-
-    private sealed record ChatMessage(
-        [property: JsonPropertyName("role")] string Role,
-        [property: JsonPropertyName("content")] string Content);
 }

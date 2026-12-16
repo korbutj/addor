@@ -27,7 +27,40 @@ public static class ClaudeRetargetFallbackBuilder
             SuggestedPrompt: prompt,
             Reasoning: reasoning,
             UsedAi: false,
-            FallbackReason: fallbackReason);
+            FallbackReason: fallbackReason,
+            SuggestedModelLevel: null);
+    }
+
+    public static ClaudeRetargetSuggestion BuildFallback(
+        IReadOnlyList<MentionNotification> notifications,
+        IReadOnlyList<RepositoryMapping> mappings,
+        string? fallbackReason,
+        string? reasoning = null)
+    {
+        ArgumentNullException.ThrowIfNull(notifications);
+        ArgumentNullException.ThrowIfNull(mappings);
+        if (notifications.Count == 0)
+        {
+            throw new ArgumentException("At least one notification is required.", nameof(notifications));
+        }
+
+        if (notifications.Count == 1)
+        {
+            return BuildFallback(notifications[0], mappings, fallbackReason, reasoning);
+        }
+
+        var project = FindFirstProject(notifications);
+        var matched = MatchRepositoryByProject(project, mappings);
+        var prompt = BuildPrompt(notifications);
+
+        return new ClaudeRetargetSuggestion(
+            SuggestedRepositoryName: matched?.Name,
+            SuggestedLocalPath: matched?.LocalPath,
+            SuggestedPrompt: prompt,
+            Reasoning: reasoning,
+            UsedAi: false,
+            FallbackReason: fallbackReason,
+            SuggestedModelLevel: null);
     }
 
     public static RepositoryMapping? MatchRepositoryByProject(
@@ -93,4 +126,60 @@ public static class ClaudeRetargetFallbackBuilder
 
         return sb.ToString().TrimEnd();
     }
+
+    public static string BuildPrompt(IReadOnlyList<MentionNotification> notifications)
+    {
+        ArgumentNullException.ThrowIfNull(notifications);
+        if (notifications.Count == 0)
+        {
+            throw new ArgumentException("At least one notification is required.", nameof(notifications));
+        }
+
+        if (notifications.Count == 1)
+        {
+            return BuildPrompt(notifications[0]);
+        }
+
+        var primary = notifications[0];
+        var sb = new StringBuilder();
+        var itemRef = $"{primary.SourceLabel} #{primary.ItemId}: {primary.Title}";
+        sb.AppendLine($"Please investigate and address the following {notifications.Count} items for {itemRef}:");
+
+        var project = FindFirstProject(notifications);
+        if (!string.IsNullOrWhiteSpace(project))
+        {
+            sb.AppendLine($"Project: {project.Trim()}");
+        }
+
+        sb.AppendLine();
+        for (var i = 0; i < notifications.Count; i++)
+        {
+            var item = notifications[i];
+            var priorityTag = item.Priority != NotificationPriority.Unknown ? $"[{item.Priority}] " : string.Empty;
+            var author = string.IsNullOrWhiteSpace(item.AuthorDisplayName) ? "Unknown" : item.AuthorDisplayName.Trim();
+            var body = !string.IsNullOrWhiteSpace(item.FullMessage)
+                ? item.FullMessage.Trim()
+                : (item.Snippet ?? string.Empty).Trim();
+
+            sb.Append($"{i + 1}. {priorityTag}{author}");
+            if (!string.IsNullOrWhiteSpace(body))
+            {
+                sb.Append($": {body}");
+            }
+
+            sb.AppendLine();
+
+            if (!string.IsNullOrWhiteSpace(item.DeepLinkUrl))
+            {
+                sb.AppendLine($"   URL: {item.DeepLinkUrl.Trim()}");
+            }
+        }
+
+        return sb.ToString().TrimEnd();
+    }
+
+    internal static string? FindFirstProject(IReadOnlyList<MentionNotification> notifications) =>
+        notifications
+            .Select(n => n.Project)
+            .FirstOrDefault(p => !string.IsNullOrWhiteSpace(p));
 }
