@@ -25,6 +25,8 @@ public sealed record NotificationStateEntry
 
     public string Project { get; init; } = string.Empty;
 
+    public string RepositoryName { get; init; } = string.Empty;
+
     public string AuthorDisplayName { get; init; } = "Unknown";
 
     public string Snippet { get; init; } = string.Empty;

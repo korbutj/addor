@@ -30,6 +30,7 @@ public sealed class MentionNotificationViewModel : INotifyPropertyChanged
         string sourceLabel,
         string title,
         string project,
+        string repositoryName,
         string authorDisplayName,
         string snippet,
         string? fullMessage,
@@ -52,6 +53,7 @@ public sealed class MentionNotificationViewModel : INotifyPropertyChanged
         SourceLabel = sourceLabel;
         Title = title;
         Project = project;
+        RepositoryName = repositoryName ?? string.Empty;
         AuthorDisplayName = authorDisplayName;
         Snippet = snippet;
         FullMessage = fullMessage;
@@ -116,6 +118,8 @@ public sealed class MentionNotificationViewModel : INotifyPropertyChanged
     public string Title { get; }
 
     public string Project { get; }
+
+    public string RepositoryName { get; }
 
     public string AuthorDisplayName { get; }
 
@@ -231,6 +235,7 @@ public sealed class MentionNotificationViewModel : INotifyPropertyChanged
             entry.SourceLabel,
             entry.Title,
             entry.Project,
+            entry.RepositoryName ?? string.Empty,
             entry.AuthorDisplayName,
             entry.Snippet,
             entry.FullMessage,
@@ -259,6 +264,7 @@ public sealed class MentionNotificationViewModel : INotifyPropertyChanged
         SourceLabel = SourceLabel,
         Title = Title,
         Project = Project,
+        RepositoryName = RepositoryName,
         AuthorDisplayName = AuthorDisplayName,
         Snippet = Snippet,
         FullMessage = FullMessage,
@@ -280,6 +286,7 @@ public sealed class MentionNotificationViewModel : INotifyPropertyChanged
         SourceLabel = SourceLabel,
         Title = Title,
         Project = Project,
+        RepositoryName = RepositoryName,
         AuthorDisplayName = AuthorDisplayName,
         Snippet = Snippet,
         FullMessage = FullMessage,

@@ -18,7 +18,8 @@ public static class ClaudeRetargetFallbackBuilder
         ArgumentNullException.ThrowIfNull(notification);
         ArgumentNullException.ThrowIfNull(mappings);
 
-        var matched = MatchRepositoryByProject(notification.Project, mappings);
+        var matched = MatchRepositoryByProject(notification.RepositoryName, mappings)
+            ?? MatchRepositoryByProject(notification.Project, mappings);
         var prompt = BuildPrompt(notification);
 
         return new ClaudeRetargetSuggestion(
@@ -49,8 +50,10 @@ public static class ClaudeRetargetFallbackBuilder
             return BuildFallback(notifications[0], mappings, fallbackReason, reasoning);
         }
 
+        var repositoryName = FindFirstRepositoryName(notifications);
         var project = FindFirstProject(notifications);
-        var matched = MatchRepositoryByProject(project, mappings);
+        var matched = MatchRepositoryByProject(repositoryName, mappings)
+            ?? MatchRepositoryByProject(project, mappings);
         var prompt = BuildPrompt(notifications);
 
         return new ClaudeRetargetSuggestion(
@@ -182,4 +185,9 @@ public static class ClaudeRetargetFallbackBuilder
         notifications
             .Select(n => n.Project)
             .FirstOrDefault(p => !string.IsNullOrWhiteSpace(p));
+
+    internal static string? FindFirstRepositoryName(IReadOnlyList<MentionNotification> notifications) =>
+        notifications
+            .Select(n => n.RepositoryName)
+            .FirstOrDefault(r => !string.IsNullOrWhiteSpace(r));
 }

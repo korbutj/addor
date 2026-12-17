@@ -331,9 +331,17 @@ public sealed class NotificationCoordinatorTriageTests
 
         var classifier = new DelegateTriageClassifier(async (_, _, ct) =>
         {
-            started.TrySetResult();
             using var registration = ct.Register(() => cancelled.TrySetResult());
-            await Task.Delay(Timeout.InfiniteTimeSpan, ct);
+            started.TrySetResult();
+            try
+            {
+                await Task.Delay(Timeout.InfiniteTimeSpan, ct);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                cancelled.TrySetResult();
+                throw;
+            }
             return NotificationTriageCategory.Ai;
         });
 

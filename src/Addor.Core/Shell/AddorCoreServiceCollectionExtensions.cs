@@ -179,7 +179,8 @@ public static class AddorCoreServiceCollectionExtensions
             sp.GetRequiredService<IPullRequestPollingService>(),
             sp.GetRequiredService<ILogger<NotificationCoordinator>>(),
             sp.GetRequiredService<IConfigService>(),
-            sp.GetRequiredService<INotificationTriageClassifier>()));
+            sp.GetRequiredService<INotificationTriageClassifier>(),
+            autoLaunchService: sp.GetRequiredService<IClaudeAutoLaunchService>()));
         services.AddHostedService(sp => sp.GetRequiredService<NotificationCoordinator>());
 
         // Triage
@@ -235,6 +236,14 @@ public static class AddorCoreServiceCollectionExtensions
                 sp.GetRequiredService<ILogger<OpenAiCompatibleClaudeRetargetSuggestionService>>(),
                 sp.GetRequiredService<IProcessRunner>());
         });
+        services.AddSingleton<IClaudeAutoLaunchEligibilityPolicy>(_ => new ClaudeAutoLaunchEligibilityPolicy());
+        services.AddSingleton<IClaudeAutoLaunchService>(sp => new ClaudeAutoLaunchService(
+            sp.GetRequiredService<IConfigService>(),
+            sp.GetRequiredService<IClaudeRetargetSuggestionService>(),
+            sp.GetRequiredService<IClaudeSessionLauncher>(),
+            sp.GetRequiredService<IClaudeAutoLaunchEligibilityPolicy>(),
+            sp.GetRequiredService<ILogger<ClaudeAutoLaunchService>>(),
+            directoryExists: sp.GetRequiredService<ITerminalProcessStarter>().DirectoryExists));
 
         return services;
     }

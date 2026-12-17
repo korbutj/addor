@@ -62,6 +62,8 @@ public sealed record MentionNotification
 
     public string Project { get; init; } = string.Empty;
 
+    public string RepositoryName { get; init; } = string.Empty;
+
     public string AuthorDisplayName { get; init; } = "Unknown";
 
     public string Snippet { get; init; } = string.Empty;
@@ -110,6 +112,7 @@ public sealed record MentionNotification
             SourceLabel = "Pull Request",
             Title = mention.PullRequestTitle ?? string.Empty,
             Project = mention.ProjectName ?? string.Empty,
+            RepositoryName = mention.RepositoryName ?? string.Empty,
             AuthorDisplayName = string.IsNullOrWhiteSpace(mention.AuthorDisplayName) ? "Unknown" : mention.AuthorDisplayName,
             Snippet = mention.Snippet ?? string.Empty,
             FullMessage = string.IsNullOrWhiteSpace(mention.FullMessage) ? null : mention.FullMessage,
@@ -182,6 +185,7 @@ public sealed record MentionNotification
             SourceLabel = "PR Reviewer",
             Title = alert.PullRequestTitle ?? string.Empty,
             Project = alert.ProjectName ?? string.Empty,
+            RepositoryName = alert.RepositoryName ?? string.Empty,
             AuthorDisplayName = string.IsNullOrWhiteSpace(alert.CreatorDisplayName) ? "Unknown" : alert.CreatorDisplayName,
             Snippet = snippet,
             FullMessage = null,
@@ -205,6 +209,7 @@ public sealed record MentionNotification
             SourceLabel = "PR Comment",
             Title = alert.PullRequestTitle ?? string.Empty,
             Project = alert.ProjectName ?? string.Empty,
+            RepositoryName = alert.RepositoryName ?? string.Empty,
             AuthorDisplayName = string.IsNullOrWhiteSpace(alert.AuthorDisplayName) ? "Unknown" : alert.AuthorDisplayName,
             Snippet = alert.Snippet ?? string.Empty,
             FullMessage = string.IsNullOrWhiteSpace(alert.FullMessage) ? null : alert.FullMessage,

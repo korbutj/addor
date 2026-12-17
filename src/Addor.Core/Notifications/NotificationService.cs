@@ -196,6 +196,7 @@ public sealed class NotificationService : INotificationService
                     SourceLabel = item.SourceLabel,
                     Title = item.Title,
                     Project = item.Project,
+                    RepositoryName = item.RepositoryName ?? string.Empty,
                     AuthorDisplayName = item.AuthorDisplayName,
                     Snippet = item.Snippet,
                     FullMessage = item.FullMessage,

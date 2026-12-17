@@ -210,6 +210,10 @@ public sealed class OpenAiCompatibleClaudeRetargetSuggestionService : IClaudeRet
         sb.AppendLine("Notification:");
         sb.AppendLine($"Title: {notification.Title}");
         sb.AppendLine($"Project: {notification.Project}");
+        if (!string.IsNullOrWhiteSpace(notification.RepositoryName))
+        {
+            sb.AppendLine($"Repository: {notification.RepositoryName.Trim()}");
+        }
         sb.AppendLine($"SourceKind: {notification.SourceKind}");
         sb.AppendLine($"SourceLabel: {notification.SourceLabel}");
         sb.AppendLine($"ItemId: {notification.ItemId}");
@@ -235,11 +239,16 @@ public sealed class OpenAiCompatibleClaudeRetargetSuggestionService : IClaudeRet
 
         var primary = notifications[0];
         var project = ClaudeRetargetFallbackBuilder.FindFirstProject(notifications) ?? primary.Project;
+        var repositoryName = ClaudeRetargetFallbackBuilder.FindFirstRepositoryName(notifications);
 
         var sb = new StringBuilder();
         sb.AppendLine($"Notification Batch ({notifications.Count} items):");
         sb.AppendLine($"Title: {primary.Title}");
         sb.AppendLine($"Project: {project}");
+        if (!string.IsNullOrWhiteSpace(repositoryName))
+        {
+            sb.AppendLine($"Repository: {repositoryName.Trim()}");
+        }
         sb.AppendLine($"SourceKind: {primary.SourceKind}");
         sb.AppendLine($"SourceLabel: {primary.SourceLabel}");
         sb.AppendLine($"ItemId: {primary.ItemId}");

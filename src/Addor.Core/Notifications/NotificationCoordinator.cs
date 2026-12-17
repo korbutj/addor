@@ -1,3 +1,4 @@
+using Addor.Core.ClaudeCode;
 using Addor.Core.Configuration;
 using Addor.Core.PullRequests;
 using Addor.Core.Tray;
@@ -24,6 +25,7 @@ public sealed class NotificationCoordinator : IHostedService, IDisposable
     private readonly ILogger<NotificationCoordinator>? _logger;
     private readonly IConfigService? _configService;
     private readonly INotificationTriageClassifier? _triageClassifier;
+    private readonly IClaudeAutoLaunchService? _autoLaunchService;
     private readonly SemaphoreSlim _triageConcurrencyLimiter;
 
     private CancellationTokenSource? _shutdownCts;
@@ -39,7 +41,8 @@ public sealed class NotificationCoordinator : IHostedService, IDisposable
         ILogger<NotificationCoordinator>? logger = null,
         IConfigService? configService = null,
         INotificationTriageClassifier? triageClassifier = null,
-        int maxTriageConcurrency = DefaultMaxTriageConcurrency)
+        int maxTriageConcurrency = DefaultMaxTriageConcurrency,
+        IClaudeAutoLaunchService? autoLaunchService = null)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(maxTriageConcurrency, 1);
 
@@ -51,6 +54,7 @@ public sealed class NotificationCoordinator : IHostedService, IDisposable
         _logger = logger;
         _configService = configService;
         _triageClassifier = triageClassifier;
+        _autoLaunchService = autoLaunchService;
         _triageConcurrencyLimiter = new SemaphoreSlim(maxTriageConcurrency, maxTriageConcurrency);
     }
 
@@ -280,7 +284,22 @@ public sealed class NotificationCoordinator : IHostedService, IDisposable
                 return;
             }
 
-            _notificationService.AddMentions(classifiedNotifications);
+            var addedMentions = _notificationService.AddMentions(classifiedNotifications);
+
+            if (_autoLaunchService is not null && addedMentions.Count > 0)
+            {
+                var addedIds = new HashSet<string>(
+                    addedMentions.Select(m => m.Id),
+                    StringComparer.OrdinalIgnoreCase);
+                var newlyAddedNotifications = classifiedNotifications
+                    .Where(n => !string.IsNullOrWhiteSpace(n.Id) && addedIds.Contains(n.Id.Trim()))
+                    .ToArray();
+
+                if (newlyAddedNotifications.Length > 0)
+                {
+                    _ = TriggerAutoLaunchesAsync(newlyAddedNotifications, shutdownToken);
+                }
+            }
         }
         catch (OperationCanceledException) when (shutdownToken.IsCancellationRequested)
         {
@@ -387,6 +406,39 @@ public sealed class NotificationCoordinator : IHostedService, IDisposable
                 catch (ObjectDisposedException)
                 {
                 }
+            }
+        }
+    }
+
+    private async Task TriggerAutoLaunchesAsync(
+        MentionNotification[] notifications,
+        CancellationToken shutdownToken)
+    {
+        foreach (var notification in notifications)
+        {
+            if (shutdownToken.IsCancellationRequested || Volatile.Read(ref _disposed) == 1)
+            {
+                return;
+            }
+
+            try
+            {
+                await _autoLaunchService!.TryAutoLaunchAsync(notification, shutdownToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (shutdownToken.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (ObjectDisposedException) when (shutdownToken.IsCancellationRequested || Volatile.Read(ref _disposed) == 1)
+            {
+                return;
+            }
+            catch (Exception ex)
+            {
+                _logger?.LogWarning(
+                    ex,
+                    "Unexpected failure during Claude auto-launch for notification {NotificationId}.",
+                    notification.Id);
             }
         }
     }
