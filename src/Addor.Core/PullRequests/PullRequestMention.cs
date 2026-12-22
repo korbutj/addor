@@ -76,6 +76,11 @@ public sealed record PullRequestMention
     public string DeepLinkUrl { get; init; } = string.Empty;
 
     /// <summary>
+    /// Gets the normalized source branch name of the pull request, if available.
+    /// </summary>
+    public string? SourceBranch { get; init; }
+
+    /// <summary>
     /// Creates a deterministic, stable key identifying a mention within a specific pull request thread comment.
     /// </summary>
     /// <param name="repositoryId">The Git repository ID.</param>

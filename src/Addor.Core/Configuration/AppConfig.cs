@@ -91,6 +91,8 @@ public sealed record AppConfig
 
     public string CodexCliCommand { get; init; } = DefaultCodexCliCommand;
 
+    public AutoRetargetSettings AutoRetarget { get; init; } = new();
+
     /// <summary>
     /// Creates a new <see cref="AppConfig"/> instance populated with default values.
     /// </summary>
@@ -181,7 +183,8 @@ public sealed record AppConfig
             && ClaudeTerminalPreference == other.ClaudeTerminalPreference
             && DefaultRetargetAgent == other.DefaultRetargetAgent
             && string.Equals(ClaudeCliCommand, other.ClaudeCliCommand, StringComparison.Ordinal)
-            && string.Equals(CodexCliCommand, other.CodexCliCommand, StringComparison.Ordinal);
+            && string.Equals(CodexCliCommand, other.CodexCliCommand, StringComparison.Ordinal)
+            && Equals(AutoRetarget, other.AutoRetarget);
     }
 
     public override int GetHashCode()
@@ -226,6 +229,7 @@ public sealed record AppConfig
         hash.Add(DefaultRetargetAgent);
         hash.Add(ClaudeCliCommand, StringComparer.Ordinal);
         hash.Add(CodexCliCommand, StringComparer.Ordinal);
+        hash.Add(AutoRetarget);
         return hash.ToHashCode();
     }
 }

@@ -77,6 +77,11 @@ public sealed record OwnedPullRequestCommentAlert
     public string DeepLinkUrl { get; init; } = string.Empty;
 
     /// <summary>
+    /// Gets the normalized source branch name of the pull request, if available.
+    /// </summary>
+    public string? SourceBranch { get; init; }
+
+    /// <summary>
     /// Creates a deterministic, stable key identifying a comment alert on an owned pull request.
     /// </summary>
     /// <param name="repositoryId">The Git repository ID.</param>

@@ -31,6 +31,10 @@ public sealed class MentionNotificationViewModel : INotifyPropertyChanged
         string title,
         string project,
         string repositoryName,
+        string? repositoryId,
+        int? threadId,
+        int? commentId,
+        string? sourceBranch,
         string authorDisplayName,
         string snippet,
         string? fullMessage,
@@ -54,6 +58,10 @@ public sealed class MentionNotificationViewModel : INotifyPropertyChanged
         Title = title;
         Project = project;
         RepositoryName = repositoryName ?? string.Empty;
+        RepositoryId = repositoryId;
+        ThreadId = threadId;
+        CommentId = commentId;
+        SourceBranch = sourceBranch;
         AuthorDisplayName = authorDisplayName;
         Snippet = snippet;
         FullMessage = fullMessage;
@@ -120,6 +128,14 @@ public sealed class MentionNotificationViewModel : INotifyPropertyChanged
     public string Project { get; }
 
     public string RepositoryName { get; }
+
+    public string? RepositoryId { get; }
+
+    public int? ThreadId { get; }
+
+    public int? CommentId { get; }
+
+    public string? SourceBranch { get; }
 
     public string AuthorDisplayName { get; }
 
@@ -236,6 +252,10 @@ public sealed class MentionNotificationViewModel : INotifyPropertyChanged
             entry.Title,
             entry.Project,
             entry.RepositoryName ?? string.Empty,
+            entry.RepositoryId,
+            entry.ThreadId,
+            entry.CommentId,
+            entry.SourceBranch,
             entry.AuthorDisplayName,
             entry.Snippet,
             entry.FullMessage,
@@ -265,6 +285,10 @@ public sealed class MentionNotificationViewModel : INotifyPropertyChanged
         Title = Title,
         Project = Project,
         RepositoryName = RepositoryName,
+        RepositoryId = RepositoryId,
+        ThreadId = ThreadId,
+        CommentId = CommentId,
+        SourceBranch = SourceBranch,
         AuthorDisplayName = AuthorDisplayName,
         Snippet = Snippet,
         FullMessage = FullMessage,
@@ -287,6 +311,10 @@ public sealed class MentionNotificationViewModel : INotifyPropertyChanged
         Title = Title,
         Project = Project,
         RepositoryName = RepositoryName,
+        RepositoryId = RepositoryId,
+        ThreadId = ThreadId,
+        CommentId = CommentId,
+        SourceBranch = SourceBranch,
         AuthorDisplayName = AuthorDisplayName,
         Snippet = Snippet,
         FullMessage = FullMessage,

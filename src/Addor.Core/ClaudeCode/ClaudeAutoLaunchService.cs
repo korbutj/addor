@@ -36,7 +36,7 @@ public sealed class ClaudeAutoLaunchService : IClaudeAutoLaunchService
         _configService = configService;
         _suggestionService = suggestionService;
         _sessionLauncher = sessionLauncher;
-        _eligibilityPolicy = eligibilityPolicy ?? new ClaudeAutoLaunchEligibilityPolicy();
+        _eligibilityPolicy = eligibilityPolicy ?? new ClaudeAutoLaunchEligibilityPolicy(configService);
         _logger = logger ?? NullLogger<ClaudeAutoLaunchService>.Instance;
         _directoryExists = directoryExists ?? Directory.Exists;
     }
@@ -47,6 +47,15 @@ public sealed class ClaudeAutoLaunchService : IClaudeAutoLaunchService
     {
         ArgumentNullException.ThrowIfNull(notification);
         cancellationToken.ThrowIfCancellationRequested();
+
+        var config = _configService.Current ?? AppConfig.CreateDefault();
+        var autoRetarget = config.AutoRetarget ?? new AutoRetargetSettings();
+        if (!autoRetarget.Enabled)
+        {
+            return new ClaudeAutoLaunchResult(
+                ClaudeAutoLaunchStatus.SkippedDisabled,
+                Detail: "Automatic PR comment re-targeting is disabled in Settings.");
+        }
 
         if (!_eligibilityPolicy.IsEligible(notification))
         {
@@ -105,10 +114,8 @@ public sealed class ClaudeAutoLaunchService : IClaudeAutoLaunchService
                 Detail: "Prompt suggestion returned null.");
         }
 
-        var resolvedLevel = ResolveModelLevel(notification, suggestion);
-        var resolvedModel = RetargetModelCatalog.GetModelForLevel(RetargetAgent.Claude, resolvedLevel);
+        var resolvedModel = ResolveModel(notification, suggestion, autoRetarget);
 
-        var config = _configService.Current;
         var mappings = config.RepositoryMappings ?? [];
         var matchedMapping = ResolveRepositoryMapping(notification, suggestion, mappings);
         if (matchedMapping is null || string.IsNullOrWhiteSpace(matchedMapping.LocalPath))
@@ -143,17 +150,20 @@ public sealed class ClaudeAutoLaunchService : IClaudeAutoLaunchService
             cancellationToken.ThrowIfCancellationRequested();
         }
 
-        var prompt = !string.IsNullOrWhiteSpace(suggestion.SuggestedPrompt)
+        var basePrompt = !string.IsNullOrWhiteSpace(suggestion.SuggestedPrompt)
             ? suggestion.SuggestedPrompt.Trim()
             : ClaudeRetargetFallbackBuilder.BuildPrompt(notification);
+        var prompt = ClaudeAutoRetargetPromptBuilder.BuildPrompt(basePrompt, notification, config, autoRetarget);
         var cliCommand = RetargetModelCatalog.GetCliCommand(RetargetAgent.Claude, config);
+        var permissionMode = AutoRetargetSettings.GetClaudePermissionModeCliValue(autoRetarget.PermissionMode);
         var launchRequest = new ClaudeLaunchRequest(
             WorkingDirectory: targetDirectory,
             Prompt: prompt,
             TerminalPreference: config.ClaudeTerminalPreference,
             ClaudeCliCommand: cliCommand,
             Agent: RetargetAgent.Claude,
-            Model: resolvedModel);
+            Model: resolvedModel,
+            PermissionMode: permissionMode);
 
         ClaudeLaunchResult launchResult;
         try
@@ -200,6 +210,38 @@ public sealed class ClaudeAutoLaunchService : IClaudeAutoLaunchService
             WorkingDirectory: targetDirectory,
             Model: resolvedModel,
             LaunchedTerminal: launchResult.LaunchedTerminal);
+    }
+
+    internal static string? ResolveModel(
+        MentionNotification notification,
+        ClaudeRetargetSuggestion suggestion,
+        AutoRetargetSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(notification);
+        ArgumentNullException.ThrowIfNull(suggestion);
+        ArgumentNullException.ThrowIfNull(settings);
+
+        var configuredDefault = string.IsNullOrWhiteSpace(settings.DefaultModel)
+            ? null
+            : settings.DefaultModel.Trim();
+
+        if (settings.ModelSelectionMode == AutoRetargetModelSelectionMode.AlwaysUseDefaultModel)
+        {
+            return configuredDefault;
+        }
+
+        if (suggestion.SuggestedModelLevel.HasValue)
+        {
+            return RetargetModelCatalog.GetModelForLevel(RetargetAgent.Claude, suggestion.SuggestedModelLevel.Value);
+        }
+
+        if (configuredDefault is not null)
+        {
+            return configuredDefault;
+        }
+
+        var fallbackLevel = ResolveModelLevel(notification, suggestion);
+        return RetargetModelCatalog.GetModelForLevel(RetargetAgent.Claude, fallbackLevel);
     }
 
     internal static RetargetModelLevel ResolveModelLevel(

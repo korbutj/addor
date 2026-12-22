@@ -97,6 +97,11 @@ public sealed record PullRequestInfo
     public string WebUrl { get; init; } = string.Empty;
 
     /// <summary>
+    /// Gets the normalized source branch name for the pull request (with <c>refs/heads/</c> removed), if available.
+    /// </summary>
+    public string? SourceBranch { get; init; }
+
+    /// <summary>
     /// Gets the reviewers assigned to the pull request.
     /// </summary>
     public IReadOnlyList<PullRequestReviewer> Reviewers { get; init; } = [];

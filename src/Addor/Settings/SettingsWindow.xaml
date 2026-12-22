@@ -1115,6 +1115,159 @@
                                            Text="{Binding CodexCliCommandError}" />
                             </StackPanel>
 
+                            <Border x:Name="AutoRetargetSettingsCard"
+                                    Background="{DynamicResource CardBackgroundBrush}"
+                                    BorderBrush="{DynamicResource CardBorderBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="6"
+                                    Padding="12"
+                                    Margin="0,0,0,16">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource SectionLabelStyle}"
+                                               Text="Automatic PR Comment Re-targeting" />
+                                    <TextBlock Style="{StaticResource HelperHintStyle}"
+                                               Margin="0,0,0,10"
+                                               Text="Automatically launch a visible Claude Code session when an eligible triaged PR comment arrives and matches a mapped repository." />
+
+                                    <CheckBox x:Name="AutoRetargetEnabledCheckBox"
+                                              Content="Enable automatic re-targeting to Claude Code"
+                                              IsChecked="{Binding AutoRetargetEnabled}"
+                                              Margin="0,0,0,4" />
+                                    <TextBlock x:Name="AutoRetargetTriageDisabledWarningText"
+                                               Style="{StaticResource InlineWarningTextStyle}"
+                                               Margin="0,2,0,6"
+                                               Text="{Binding AutoRetargetTriageDisabledWarning}" />
+
+                                    <StackPanel x:Name="AutoRetargetOptionsPanel"
+                                                IsEnabled="{Binding AutoRetargetEnabled}"
+                                                Margin="0,8,0,0">
+                                        <StackPanel Margin="0,0,0,12">
+                                            <TextBlock Style="{StaticResource SectionLabelStyle}"
+                                                       Text="Eligible Issue Levels" />
+                                            <WrapPanel Margin="0,2,0,0">
+                                                <CheckBox x:Name="AutoRetargetP0CheckBox"
+                                                          Content="P0 (Critical)"
+                                                          IsChecked="{Binding AutoRetargetIncludeP0}"
+                                                          Margin="0,0,14,4" />
+                                                <CheckBox x:Name="AutoRetargetP1CheckBox"
+                                                          Content="P1 (Major)"
+                                                          IsChecked="{Binding AutoRetargetIncludeP1}"
+                                                          Margin="0,0,14,4" />
+                                                <CheckBox x:Name="AutoRetargetP2CheckBox"
+                                                          Content="P2 (Minor)"
+                                                          IsChecked="{Binding AutoRetargetIncludeP2}"
+                                                          Margin="0,0,14,4" />
+                                                <CheckBox x:Name="AutoRetargetP3CheckBox"
+                                                          Content="P3 (Nitpick/Typo)"
+                                                          IsChecked="{Binding AutoRetargetIncludeP3}"
+                                                          Margin="0,0,0,4" />
+                                            </WrapPanel>
+                                            <TextBlock Style="{StaticResource InlineErrorTextStyle}"
+                                                       Text="{Binding AutoRetargetEligiblePrioritiesError}" />
+                                        </StackPanel>
+
+                                        <StackPanel Margin="0,0,0,12">
+                                            <TextBlock Style="{StaticResource SectionLabelStyle}"
+                                                       Text="PR Comment Sources &amp; Filter" />
+                                            <WrapPanel Margin="0,2,0,4">
+                                                <CheckBox x:Name="AutoRetargetOwnedPrCommentsCheckBox"
+                                                          Content="Comments on my PRs"
+                                                          IsChecked="{Binding AutoRetargetIncludeOwnedPrComments}"
+                                                          Margin="0,0,16,4" />
+                                                <CheckBox x:Name="AutoRetargetPrMentionsCheckBox"
+                                                          Content="PR @mentions"
+                                                          IsChecked="{Binding AutoRetargetIncludePrMentions}"
+                                                          Margin="0,0,0,4" />
+                                            </WrapPanel>
+                                            <CheckBox x:Name="AutoRetargetRequireAiCategoryCheckBox"
+                                                      Content="Only auto-retarget comments triaged as AI (skip H00man)"
+                                                      IsChecked="{Binding AutoRetargetRequireAiTriageCategory}"
+                                                      Margin="0,2,0,0" />
+                                            <TextBlock Style="{StaticResource InlineErrorTextStyle}"
+                                                       Text="{Binding AutoRetargetSourcesError}" />
+                                        </StackPanel>
+
+                                        <StackPanel Margin="0,0,0,12">
+                                            <TextBlock Style="{StaticResource SectionLabelStyle}"
+                                                       Text="Default Claude Model" />
+                                            <ComboBox x:Name="AutoRetargetDefaultModelComboBox"
+                                                      IsEditable="True"
+                                                      IsTextSearchEnabled="False"
+                                                      ItemsSource="{Binding AutoRetargetClaudeModelOptions}"
+                                                      Text="{Binding AutoRetargetDefaultModel, UpdateSourceTrigger=PropertyChanged}" />
+                                            <TextBlock Style="{StaticResource HelperHintStyle}"
+                                                       Text="Choose a preset Claude model or type a custom model ID (leave blank to defer to Claude CLI default)." />
+                                            <TextBlock Style="{StaticResource InlineErrorTextStyle}"
+                                                       Text="{Binding AutoRetargetDefaultModelError}" />
+                                        </StackPanel>
+
+                                        <StackPanel Margin="0,0,0,12">
+                                            <TextBlock Style="{StaticResource SectionLabelStyle}"
+                                                       Text="Model Selection Strategy" />
+                                            <ComboBox x:Name="AutoRetargetModelSelectionModeComboBox"
+                                                      ItemsSource="{Binding AvailableAutoRetargetModelSelectionModes}"
+                                                      DisplayMemberPath="DisplayName"
+                                                      SelectedValuePath="Mode"
+                                                      SelectedValue="{Binding AutoRetargetModelSelectionMode}" />
+                                            <TextBlock Style="{StaticResource InlineErrorTextStyle}"
+                                                       Text="{Binding AutoRetargetModelSelectionModeError}" />
+                                        </StackPanel>
+
+                                        <StackPanel Margin="0,0,0,12">
+                                            <TextBlock Style="{StaticResource SectionLabelStyle}"
+                                                       Text="Claude Session Permission Mode" />
+                                            <ComboBox x:Name="AutoRetargetPermissionModeComboBox"
+                                                      ItemsSource="{Binding AvailableAutoRetargetPermissionModes}"
+                                                      DisplayMemberPath="DisplayName"
+                                                      SelectedValuePath="Mode"
+                                                      SelectedValue="{Binding AutoRetargetPermissionMode}" />
+                                            <TextBlock Style="{StaticResource HelperHintStyle}"
+                                                       Text="{Binding AutoRetargetPermissionModeHint}" />
+                                            <TextBlock Style="{StaticResource InlineErrorTextStyle}"
+                                                       Text="{Binding AutoRetargetPermissionModeError}" />
+                                        </StackPanel>
+
+                                        <StackPanel Margin="0,0,0,10">
+                                            <TextBlock Style="{StaticResource SectionLabelStyle}"
+                                                       Text="Automated Post-Fix Actions" />
+                                            <CheckBox x:Name="AutoRetargetAutoCommitCheckBox"
+                                                      Content="Automatically commit verified changes on the PR branch"
+                                                      IsChecked="{Binding AutoRetargetAutoCommit}"
+                                                      Margin="0,2,0,6" />
+                                            <CheckBox x:Name="AutoRetargetAutoPushCheckBox"
+                                                      Content="Automatically push commits to the PR source branch (never force-push or push to main)"
+                                                      IsChecked="{Binding AutoRetargetAutoPush}"
+                                                      IsEnabled="{Binding AutoRetargetCanAutoPush}"
+                                                      Margin="18,0,0,6" />
+                                            <TextBlock Style="{StaticResource InlineErrorTextStyle}"
+                                                       Margin="18,0,0,4"
+                                                       Text="{Binding AutoRetargetAutoPushError}" />
+                                            <CheckBox x:Name="AutoRetargetAutoRespondCheckBox"
+                                                      Content="Automatically reply to the Azure DevOps PR comment thread (reply-only, without resolving)"
+                                                      IsChecked="{Binding AutoRetargetAutoRespondToPrComment}"
+                                                      Margin="0,0,0,4" />
+                                            <TextBlock Style="{StaticResource HelperHintStyle}"
+                                                       Text="Unchecked actions instruct Claude Code to pause and wait for you to commit, push, or post a drafted reply." />
+                                            <TextBlock x:Name="AutoRetargetRespondWithoutPushHintText"
+                                                       Style="{StaticResource InlineWarningTextStyle}"
+                                                       Text="{Binding AutoRetargetRespondWithoutPushHint}" />
+                                        </StackPanel>
+
+                                        <Border Background="{DynamicResource InputBackgroundBrush}"
+                                                BorderBrush="{DynamicResource CardBorderBrush}"
+                                                BorderThickness="1"
+                                                CornerRadius="4"
+                                                Padding="10,7">
+                                            <TextBlock x:Name="AutoRetargetAutonomySummaryText"
+                                                       FontSize="12"
+                                                       TextWrapping="Wrap"
+                                                       Foreground="{DynamicResource PrimaryTextBrush}"
+                                                       Text="{Binding AutoRetargetAutonomySummary}" />
+                                        </Border>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+
                             <Grid Margin="0,0,0,10">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />

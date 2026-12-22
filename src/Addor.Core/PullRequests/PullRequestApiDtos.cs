@@ -31,6 +31,9 @@ internal sealed record PullRequestDto
     [JsonPropertyName("url")]
     public string? Url { get; init; }
 
+    [JsonPropertyName("sourceRefName")]
+    public string? SourceRefName { get; init; }
+
     [JsonPropertyName("repository")]
     public PullRequestRepositoryDto? Repository { get; init; }
 

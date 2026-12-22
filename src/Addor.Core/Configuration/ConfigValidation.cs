@@ -1,4 +1,5 @@
 using System.IO;
+using Addor.Core.Notifications;
 
 namespace Addor.Core.Configuration;
 
@@ -130,6 +131,8 @@ public static class AppConfigValidator
             ? AppConfig.DefaultCodexCliCommand
             : config.CodexCliCommand.Trim();
 
+        var normalizedAutoRetarget = NormalizeAutoRetarget(config.AutoRetarget);
+
         return config with
         {
             OrganizationUrl = normalizedOrgUrl,
@@ -145,7 +148,8 @@ public static class AppConfigValidator
             TriageCliWorkingDirectory = normalizedTriageCliWorkingDirectory,
             RepositoryMappings = normalizedMappings.ToArray(),
             ClaudeCliCommand = normalizedClaudeCliCommand,
-            CodexCliCommand = normalizedCodexCliCommand
+            CodexCliCommand = normalizedCodexCliCommand,
+            AutoRetarget = normalizedAutoRetarget
         };
     }
 
@@ -367,6 +371,8 @@ public static class AppConfigValidator
                 "Codex CLI command must be non-empty and cannot contain invalid or control characters."));
         }
 
+        ValidateAutoRetarget(normalized.AutoRetarget, errors);
+
         var invalidPathChars = Path.GetInvalidPathChars();
         var seenRepoNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         for (var i = 0; i < normalized.RepositoryMappings.Count; i++)
@@ -401,6 +407,95 @@ public static class AppConfigValidator
         return errors.Count == 0
             ? ConfigValidationResult.Valid
             : new ConfigValidationResult(errors);
+    }
+
+    private static AutoRetargetSettings NormalizeAutoRetarget(AutoRetargetSettings? settings)
+    {
+        if (settings is null)
+        {
+            return new AutoRetargetSettings();
+        }
+
+        var normalizedPriorities = new List<NotificationPriority>();
+        if (settings.EligiblePriorities is not null)
+        {
+            var seen = new HashSet<NotificationPriority>();
+            foreach (var candidate in AutoRetargetSettings.OrderedSupportedPriorities)
+            {
+                if (settings.EligiblePriorities.Contains(candidate) && seen.Add(candidate))
+                {
+                    normalizedPriorities.Add(candidate);
+                }
+            }
+
+            foreach (var item in settings.EligiblePriorities)
+            {
+                if (item != NotificationPriority.Unknown && seen.Add(item))
+                {
+                    normalizedPriorities.Add(item);
+                }
+            }
+        }
+
+        return settings with
+        {
+            EligiblePriorities = normalizedPriorities.ToArray(),
+            DefaultModel = (settings.DefaultModel ?? string.Empty).Trim()
+        };
+    }
+
+    private static void ValidateAutoRetarget(AutoRetargetSettings settings, List<ConfigValidationError> errors)
+    {
+        const string prefix = nameof(AppConfig.AutoRetarget);
+
+        if (!Enum.IsDefined(settings.ModelSelectionMode))
+        {
+            errors.Add(new ConfigValidationError(
+                $"{prefix}.{nameof(AutoRetargetSettings.ModelSelectionMode)}",
+                $"Invalid auto-retarget model selection mode '{settings.ModelSelectionMode}'."));
+        }
+
+        if (!Enum.IsDefined(settings.PermissionMode))
+        {
+            errors.Add(new ConfigValidationError(
+                $"{prefix}.{nameof(AutoRetargetSettings.PermissionMode)}",
+                $"Invalid auto-retarget permission mode '{settings.PermissionMode}'."));
+        }
+
+        if (settings.DefaultModel.Any(char.IsControl))
+        {
+            errors.Add(new ConfigValidationError(
+                $"{prefix}.{nameof(AutoRetargetSettings.DefaultModel)}",
+                "Default model name cannot contain control characters."));
+        }
+
+        if (settings.EligiblePriorities.Any(p => !Enum.IsDefined(p) || p == NotificationPriority.Unknown))
+        {
+            errors.Add(new ConfigValidationError(
+                $"{prefix}.{nameof(AutoRetargetSettings.EligiblePriorities)}",
+                "Eligible issue levels must contain only P0, P1, P2, or P3."));
+        }
+
+        if (settings.Enabled && settings.EligiblePriorities.Count == 0)
+        {
+            errors.Add(new ConfigValidationError(
+                $"{prefix}.{nameof(AutoRetargetSettings.EligiblePriorities)}",
+                "Select at least one issue level (P0-P3) when automatic re-targeting is enabled."));
+        }
+
+        if (settings.Enabled && !settings.IncludeOwnedPrComments && !settings.IncludePrMentions)
+        {
+            errors.Add(new ConfigValidationError(
+                $"{prefix}.{nameof(AutoRetargetSettings.IncludeOwnedPrComments)}",
+                "Select at least one PR comment source when automatic re-targeting is enabled."));
+        }
+
+        if (settings.AutoPush && !settings.AutoCommit)
+        {
+            errors.Add(new ConfigValidationError(
+                $"{prefix}.{nameof(AutoRetargetSettings.AutoPush)}",
+                "Automatic pushing requires automatic committing to be enabled."));
+        }
     }
 
     private static string NormalizeLocalPath(string? path)

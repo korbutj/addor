@@ -1,4 +1,5 @@
 using System.Collections.Frozen;
+using Addor.Core.Configuration;
 using Addor.Core.Notifications;
 
 namespace Addor.Core.ClaudeCode;
@@ -12,8 +13,8 @@ public interface IClaudeAutoLaunchEligibilityPolicy
 }
 
 /// <summary>
-/// Default policy enabling automatic Claude Code launch for P2-P3 pull request comment notifications,
-/// configurable with custom source kinds and priority levels.
+/// Evaluates automatic Claude Code launch eligibility either dynamically from <see cref="IConfigService"/>
+/// (<see cref="AppConfig.AutoRetarget"/>) or from explicit static source/priority sets.
 /// </summary>
 public sealed class ClaudeAutoLaunchEligibilityPolicy : IClaudeAutoLaunchEligibilityPolicy
 {
@@ -31,6 +32,8 @@ public sealed class ClaudeAutoLaunchEligibilityPolicy : IClaudeAutoLaunchEligibi
             NotificationPriority.P3
         ]);
 
+    private readonly IConfigService? _configService;
+
     public ClaudeAutoLaunchEligibilityPolicy(
         IEnumerable<NotificationSourceKind>? eligibleSourceKinds = null,
         IEnumerable<NotificationPriority>? eligiblePriorities = null)
@@ -44,6 +47,14 @@ public sealed class ClaudeAutoLaunchEligibilityPolicy : IClaudeAutoLaunchEligibi
             : FrozenSet.ToFrozenSet(eligiblePriorities);
     }
 
+    public ClaudeAutoLaunchEligibilityPolicy(IConfigService configService)
+    {
+        ArgumentNullException.ThrowIfNull(configService);
+        _configService = configService;
+        EligibleSourceKinds = DefaultEligibleSourceKinds;
+        EligiblePriorities = DefaultEligiblePriorities;
+    }
+
     public IReadOnlySet<NotificationSourceKind> EligibleSourceKinds { get; }
 
     public IReadOnlySet<NotificationPriority> EligiblePriorities { get; }
@@ -52,7 +63,50 @@ public sealed class ClaudeAutoLaunchEligibilityPolicy : IClaudeAutoLaunchEligibi
     {
         ArgumentNullException.ThrowIfNull(notification);
 
+        if (_configService is not null)
+        {
+            var settings = _configService.Current?.AutoRetarget ?? new AutoRetargetSettings();
+            return IsEligible(notification, settings);
+        }
+
         return EligibleSourceKinds.Contains(notification.SourceKind)
             && EligiblePriorities.Contains(notification.Priority);
+    }
+
+    public static bool IsEligible(MentionNotification notification, AutoRetargetSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(notification);
+        ArgumentNullException.ThrowIfNull(settings);
+
+        if (!settings.Enabled)
+        {
+            return false;
+        }
+
+        var sourceAllowed = notification.SourceKind switch
+        {
+            NotificationSourceKind.OwnedPullRequestComment => settings.IncludeOwnedPrComments,
+            NotificationSourceKind.PullRequest => settings.IncludePrMentions,
+            _ => false
+        };
+
+        if (!sourceAllowed)
+        {
+            return false;
+        }
+
+        if (settings.RequireAiTriageCategory && notification.TriageCategory != NotificationTriageCategory.Ai)
+        {
+            return false;
+        }
+
+        var eligiblePriorities = settings.EligiblePriorities;
+        if (eligiblePriorities is null || eligiblePriorities.Count == 0)
+        {
+            return false;
+        }
+
+        return notification.Priority != NotificationPriority.Unknown
+            && eligiblePriorities.Contains(notification.Priority);
     }
 }

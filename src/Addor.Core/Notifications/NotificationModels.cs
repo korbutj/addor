@@ -64,6 +64,14 @@ public sealed record MentionNotification
 
     public string RepositoryName { get; init; } = string.Empty;
 
+    public string? RepositoryId { get; init; }
+
+    public int? ThreadId { get; init; }
+
+    public int? CommentId { get; init; }
+
+    public string? SourceBranch { get; init; }
+
     public string AuthorDisplayName { get; init; } = "Unknown";
 
     public string Snippet { get; init; } = string.Empty;
@@ -113,6 +121,10 @@ public sealed record MentionNotification
             Title = mention.PullRequestTitle ?? string.Empty,
             Project = mention.ProjectName ?? string.Empty,
             RepositoryName = mention.RepositoryName ?? string.Empty,
+            RepositoryId = string.IsNullOrWhiteSpace(mention.RepositoryId) ? null : mention.RepositoryId.Trim(),
+            ThreadId = mention.ThreadId > 0 ? mention.ThreadId : null,
+            CommentId = mention.CommentId > 0 ? mention.CommentId : null,
+            SourceBranch = string.IsNullOrWhiteSpace(mention.SourceBranch) ? null : mention.SourceBranch.Trim(),
             AuthorDisplayName = string.IsNullOrWhiteSpace(mention.AuthorDisplayName) ? "Unknown" : mention.AuthorDisplayName,
             Snippet = mention.Snippet ?? string.Empty,
             FullMessage = string.IsNullOrWhiteSpace(mention.FullMessage) ? null : mention.FullMessage,
@@ -210,6 +222,10 @@ public sealed record MentionNotification
             Title = alert.PullRequestTitle ?? string.Empty,
             Project = alert.ProjectName ?? string.Empty,
             RepositoryName = alert.RepositoryName ?? string.Empty,
+            RepositoryId = string.IsNullOrWhiteSpace(alert.RepositoryId) ? null : alert.RepositoryId.Trim(),
+            ThreadId = alert.ThreadId > 0 ? alert.ThreadId : null,
+            CommentId = alert.CommentId > 0 ? alert.CommentId : null,
+            SourceBranch = string.IsNullOrWhiteSpace(alert.SourceBranch) ? null : alert.SourceBranch.Trim(),
             AuthorDisplayName = string.IsNullOrWhiteSpace(alert.AuthorDisplayName) ? "Unknown" : alert.AuthorDisplayName,
             Snippet = alert.Snippet ?? string.Empty,
             FullMessage = string.IsNullOrWhiteSpace(alert.FullMessage) ? null : alert.FullMessage,

@@ -27,6 +27,14 @@ public sealed record NotificationStateEntry
 
     public string RepositoryName { get; init; } = string.Empty;
 
+    public string? RepositoryId { get; init; }
+
+    public int? ThreadId { get; init; }
+
+    public int? CommentId { get; init; }
+
+    public string? SourceBranch { get; init; }
+
     public string AuthorDisplayName { get; init; } = "Unknown";
 
     public string Snippet { get; init; } = string.Empty;

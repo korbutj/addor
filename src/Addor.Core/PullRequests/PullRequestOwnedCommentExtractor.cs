@@ -133,7 +133,10 @@ public sealed class PullRequestOwnedCommentExtractor : IPullRequestOwnedCommentE
                     Snippet = snippet,
                     FullMessage = string.IsNullOrWhiteSpace(fullMessage) ? null : fullMessage,
                     CommentTimestamp = PullRequestMentionExtractor.ResolveCommentTimestamp(comment),
-                    DeepLinkUrl = threadDeepLink
+                    DeepLinkUrl = threadDeepLink,
+                    SourceBranch = string.IsNullOrWhiteSpace(pullRequest.SourceBranch)
+                        ? null
+                        : pullRequest.SourceBranch.Trim()
                 });
             }
         }

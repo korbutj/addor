@@ -8,6 +8,7 @@ namespace Addor.Core.ClaudeCode;
 public enum ClaudeAutoLaunchStatus
 {
     Launched,
+    SkippedDisabled,
     SkippedIneligible,
     SkippedDuplicate,
     SkippedUnmappedRepository,

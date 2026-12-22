@@ -173,11 +173,15 @@ public sealed class ClaudeAutoLaunchServiceTests
 
         var request = Assert.Single(launcher.Requests);
         Assert.Equal(@"C:\repos\addor", request.WorkingDirectory);
-        Assert.Equal("Address PR nitpick on line 12.", request.Prompt);
+        Assert.StartsWith("Address PR nitpick on line 12.", request.Prompt, StringComparison.Ordinal);
+        Assert.Contains("## PR Context & Automation Instructions", request.Prompt, StringComparison.Ordinal);
+        Assert.Contains("Do NOT run `git commit` or `git push`", request.Prompt, StringComparison.Ordinal);
+        Assert.Contains("Do NOT post a reply to the Azure DevOps PR comment thread", request.Prompt, StringComparison.Ordinal);
         Assert.Equal(ClaudeTerminalPreference.PowerShell, request.TerminalPreference);
         Assert.Equal(@"C:\tools\claude.cmd", request.ClaudeCliCommand);
         Assert.Equal(RetargetAgent.Claude, request.Agent);
         Assert.Equal(expectedModel, request.Model);
+        Assert.Null(request.PermissionMode);
     }
 
     [Fact]
@@ -1017,7 +1021,8 @@ public sealed class ClaudeAutoLaunchServiceTests
         bool triageEnabled = true,
         ClaudeTerminalPreference terminalPreference = ClaudeTerminalPreference.Auto,
         string claudeCliCommand = "claude",
-        IReadOnlyList<RepositoryMapping>? mappings = null) => new()
+        IReadOnlyList<RepositoryMapping>? mappings = null,
+        AutoRetargetSettings? autoRetarget = null) => new()
         {
             OrganizationUrl = "https://dev.azure.com/contoso",
             TriageEnabled = triageEnabled,
@@ -1026,6 +1031,11 @@ public sealed class ClaudeAutoLaunchServiceTests
             TriageTimeoutSeconds = 8,
             ClaudeTerminalPreference = terminalPreference,
             ClaudeCliCommand = claudeCliCommand,
+            AutoRetarget = autoRetarget ?? new AutoRetargetSettings
+            {
+                Enabled = true,
+                DefaultModel = string.Empty
+            },
             RepositoryMappings = mappings ?? DefaultMappings
         };
 

@@ -478,6 +478,7 @@ public sealed class AzureDevOpsPrClient : IAzureDevOpsPrClient
             CreatedByUniqueName = string.IsNullOrWhiteSpace(dto.CreatedBy?.UniqueName) ? null : dto.CreatedBy.UniqueName.Trim(),
             CreationDate = dto.CreationDate ?? DateTimeOffset.MinValue,
             WebUrl = BuildPullRequestWebUrl(normalizedOrgUrl, dto, projectName, repoName, repoId),
+            SourceBranch = NormalizeBranchName(dto.SourceRefName),
             Reviewers = reviewers
         };
     }
@@ -542,6 +543,23 @@ public sealed class AzureDevOpsPrClient : IAzureDevOpsPrClient
         }
 
         return dto.Url?.Trim() ?? string.Empty;
+    }
+
+    internal static string? NormalizeBranchName(string? refName)
+    {
+        if (string.IsNullOrWhiteSpace(refName))
+        {
+            return null;
+        }
+
+        var trimmed = refName.Trim();
+        const string headsPrefix = "refs/heads/";
+        if (trimmed.StartsWith(headsPrefix, StringComparison.OrdinalIgnoreCase))
+        {
+            trimmed = trimmed[headsPrefix.Length..];
+        }
+
+        return string.IsNullOrWhiteSpace(trimmed) ? null : trimmed;
     }
 
     private static string ResolveDisplayName(string? displayName, string? uniqueName)

@@ -47,6 +47,16 @@ public sealed record ClaudeTerminalOption(ClaudeTerminalPreference Preference, s
 public sealed record RetargetAgentSettingsOption(RetargetAgent Agent, string DisplayName);
 
 /// <summary>
+/// Display item for selecting how automatic PR re-targeting picks a Claude model.
+/// </summary>
+public sealed record AutoRetargetModelSelectionModeOption(AutoRetargetModelSelectionMode Mode, string DisplayName);
+
+/// <summary>
+/// Display item for selecting the Claude CLI permission mode during automatic re-targeting.
+/// </summary>
+public sealed record AutoRetargetPermissionModeOption(AutoRetargetPermissionMode Mode, string DisplayName);
+
+/// <summary>
 /// View model backing the Addor Settings dialog with inline validation and live config persistence.
 /// </summary>
 public sealed class SettingsViewModel : INotifyPropertyChanged
@@ -104,6 +114,20 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
         new(RetargetAgent.Codex, RetargetModelCatalog.GetDisplayName(RetargetAgent.Codex))
     ];
 
+    private static readonly IReadOnlyList<AutoRetargetModelSelectionModeOption> AutoRetargetModelSelectionModeOptions =
+    [
+        new(AutoRetargetModelSelectionMode.AiSuggestedWithDefaultFallback, "AI-suggested tier (fallback to default model)"),
+        new(AutoRetargetModelSelectionMode.AlwaysUseDefaultModel, "Always use default model")
+    ];
+
+    private static readonly IReadOnlyList<AutoRetargetPermissionModeOption> AutoRetargetPermissionModeOptions =
+    [
+        new(AutoRetargetPermissionMode.Interactive, "Interactive (ask before edits and commands)"),
+        new(AutoRetargetPermissionMode.AcceptEdits, "Accept Edits (auto-accept file edits, confirm commands)"),
+        new(AutoRetargetPermissionMode.Auto, "Auto-Accept (Claude Code --permission-mode auto)"),
+        new(AutoRetargetPermissionMode.BypassPermissions, "Full Auto-Accept (--permission-mode bypassPermissions)")
+    ];
+
     private readonly IConfigService _configService;
     private readonly IStartupRegistrationService _startupRegistrationService;
     private readonly IAzureTenantService? _tenantService;
@@ -147,6 +171,20 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
     private RetargetAgent _defaultRetargetAgent = RetargetAgent.Claude;
     private string _claudeCliCommand = AppConfig.DefaultClaudeCliCommand;
     private string _codexCliCommand = AppConfig.DefaultCodexCliCommand;
+    private bool _autoRetargetEnabled;
+    private bool _autoRetargetIncludeP0;
+    private bool _autoRetargetIncludeP1;
+    private bool _autoRetargetIncludeP2 = true;
+    private bool _autoRetargetIncludeP3 = true;
+    private bool _autoRetargetRequireAiTriageCategory;
+    private bool _autoRetargetIncludeOwnedPrComments = true;
+    private bool _autoRetargetIncludePrMentions = true;
+    private string _autoRetargetDefaultModel = AutoRetargetSettings.DefaultClaudeModel;
+    private AutoRetargetModelSelectionMode _autoRetargetModelSelectionMode = AutoRetargetModelSelectionMode.AiSuggestedWithDefaultFallback;
+    private AutoRetargetPermissionMode _autoRetargetPermissionMode = AutoRetargetPermissionMode.Interactive;
+    private bool _autoRetargetAutoCommit;
+    private bool _autoRetargetAutoPush;
+    private bool _autoRetargetAutoRespondToPrComment;
     private bool _isTestingTriageConnection;
     private bool _isRetriagingAllItems;
     private string? _triageConnectionStatusMessage;
@@ -182,6 +220,20 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
     private RetargetAgent _baselineDefaultRetargetAgent = RetargetAgent.Claude;
     private string _baselineClaudeCliCommand = AppConfig.DefaultClaudeCliCommand;
     private string _baselineCodexCliCommand = AppConfig.DefaultCodexCliCommand;
+    private bool _baselineAutoRetargetEnabled;
+    private bool _baselineAutoRetargetIncludeP0;
+    private bool _baselineAutoRetargetIncludeP1;
+    private bool _baselineAutoRetargetIncludeP2 = true;
+    private bool _baselineAutoRetargetIncludeP3 = true;
+    private bool _baselineAutoRetargetRequireAiTriageCategory;
+    private bool _baselineAutoRetargetIncludeOwnedPrComments = true;
+    private bool _baselineAutoRetargetIncludePrMentions = true;
+    private string _baselineAutoRetargetDefaultModel = AutoRetargetSettings.DefaultClaudeModel;
+    private AutoRetargetModelSelectionMode _baselineAutoRetargetModelSelectionMode = AutoRetargetModelSelectionMode.AiSuggestedWithDefaultFallback;
+    private AutoRetargetPermissionMode _baselineAutoRetargetPermissionMode = AutoRetargetPermissionMode.Interactive;
+    private bool _baselineAutoRetargetAutoCommit;
+    private bool _baselineAutoRetargetAutoPush;
+    private bool _baselineAutoRetargetAutoRespondToPrComment;
     private IReadOnlyList<RepositoryMapping> _baselineRepositoryMappings = [];
     private bool _isLoadingConfig;
     private bool _hasChanges;
@@ -205,6 +257,12 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
     private string? _defaultRetargetAgentError;
     private string? _claudeCliCommandError;
     private string? _codexCliCommandError;
+    private string? _autoRetargetEligiblePrioritiesError;
+    private string? _autoRetargetSourcesError;
+    private string? _autoRetargetDefaultModelError;
+    private string? _autoRetargetModelSelectionModeError;
+    private string? _autoRetargetPermissionModeError;
+    private string? _autoRetargetAutoPushError;
     private string? _startupRegistrationWarning;
     private string? _generalError;
     private bool _hasValidationErrors;
@@ -259,6 +317,15 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
     public IReadOnlyList<ClaudeTerminalOption> AvailableClaudeTerminalPreferences => ClaudeTerminalOptions;
 
     public IReadOnlyList<RetargetAgentSettingsOption> AvailableRetargetAgents => RetargetAgentOptions;
+
+    public IReadOnlyList<AutoRetargetModelSelectionModeOption> AvailableAutoRetargetModelSelectionModes =>
+        AutoRetargetModelSelectionModeOptions;
+
+    public IReadOnlyList<AutoRetargetPermissionModeOption> AvailableAutoRetargetPermissionModes =>
+        AutoRetargetPermissionModeOptions;
+
+    public IReadOnlyList<string> AutoRetargetClaudeModelOptions =>
+        RetargetModelCatalog.GetSuggestedModels(RetargetAgent.Claude);
 
     public ObservableCollection<RepositoryMappingEditorViewModel> RepositoryMappings { get; } = [];
 
@@ -463,7 +530,13 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
     public bool TriageEnabled
     {
         get => _triageEnabled;
-        set => SetEditableProperty(ref _triageEnabled, value);
+        set
+        {
+            if (SetEditableProperty(ref _triageEnabled, value))
+            {
+                OnPropertyChanged(nameof(AutoRetargetTriageDisabledWarning));
+            }
+        }
     }
 
     public TriageProvider TriageProvider
@@ -808,6 +881,220 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
         private set => SetProperty(ref _codexCliCommandError, value);
     }
 
+    public bool AutoRetargetEnabled
+    {
+        get => _autoRetargetEnabled;
+        set
+        {
+            if (SetEditableProperty(ref _autoRetargetEnabled, value))
+            {
+                OnPropertyChanged(nameof(AutoRetargetCanAutoPush));
+                OnPropertyChanged(nameof(AutoRetargetTriageDisabledWarning));
+                OnPropertyChanged(nameof(AutoRetargetRespondWithoutPushHint));
+                OnPropertyChanged(nameof(AutoRetargetAutonomySummary));
+            }
+        }
+    }
+
+    public bool AutoRetargetIncludeP0
+    {
+        get => _autoRetargetIncludeP0;
+        set => SetEditableProperty(ref _autoRetargetIncludeP0, value);
+    }
+
+    public bool AutoRetargetIncludeP1
+    {
+        get => _autoRetargetIncludeP1;
+        set => SetEditableProperty(ref _autoRetargetIncludeP1, value);
+    }
+
+    public bool AutoRetargetIncludeP2
+    {
+        get => _autoRetargetIncludeP2;
+        set => SetEditableProperty(ref _autoRetargetIncludeP2, value);
+    }
+
+    public bool AutoRetargetIncludeP3
+    {
+        get => _autoRetargetIncludeP3;
+        set => SetEditableProperty(ref _autoRetargetIncludeP3, value);
+    }
+
+    public bool AutoRetargetRequireAiTriageCategory
+    {
+        get => _autoRetargetRequireAiTriageCategory;
+        set => SetEditableProperty(ref _autoRetargetRequireAiTriageCategory, value);
+    }
+
+    public bool AutoRetargetIncludeOwnedPrComments
+    {
+        get => _autoRetargetIncludeOwnedPrComments;
+        set => SetEditableProperty(ref _autoRetargetIncludeOwnedPrComments, value);
+    }
+
+    public bool AutoRetargetIncludePrMentions
+    {
+        get => _autoRetargetIncludePrMentions;
+        set => SetEditableProperty(ref _autoRetargetIncludePrMentions, value);
+    }
+
+    public string AutoRetargetDefaultModel
+    {
+        get => _autoRetargetDefaultModel;
+        set => SetEditableProperty(ref _autoRetargetDefaultModel, value ?? string.Empty);
+    }
+
+    public AutoRetargetModelSelectionMode AutoRetargetModelSelectionMode
+    {
+        get => _autoRetargetModelSelectionMode;
+        set => SetEditableProperty(ref _autoRetargetModelSelectionMode, value);
+    }
+
+    public AutoRetargetPermissionMode AutoRetargetPermissionMode
+    {
+        get => _autoRetargetPermissionMode;
+        set
+        {
+            if (SetEditableProperty(ref _autoRetargetPermissionMode, value))
+            {
+                OnPropertyChanged(nameof(AutoRetargetPermissionModeHint));
+            }
+        }
+    }
+
+    public bool AutoRetargetAutoCommit
+    {
+        get => _autoRetargetAutoCommit;
+        set
+        {
+            if (!SetEditableProperty(ref _autoRetargetAutoCommit, value))
+            {
+                return;
+            }
+
+            if (!value && !_isLoadingConfig && _autoRetargetAutoPush)
+            {
+                AutoRetargetAutoPush = false;
+            }
+
+            OnPropertyChanged(nameof(AutoRetargetCanAutoPush));
+            OnPropertyChanged(nameof(AutoRetargetRespondWithoutPushHint));
+            OnPropertyChanged(nameof(AutoRetargetAutonomySummary));
+        }
+    }
+
+    public bool AutoRetargetAutoPush
+    {
+        get => _autoRetargetAutoPush;
+        set
+        {
+            if (SetEditableProperty(ref _autoRetargetAutoPush, value))
+            {
+                OnPropertyChanged(nameof(AutoRetargetRespondWithoutPushHint));
+                OnPropertyChanged(nameof(AutoRetargetAutonomySummary));
+            }
+        }
+    }
+
+    public bool AutoRetargetAutoRespondToPrComment
+    {
+        get => _autoRetargetAutoRespondToPrComment;
+        set
+        {
+            if (SetEditableProperty(ref _autoRetargetAutoRespondToPrComment, value))
+            {
+                OnPropertyChanged(nameof(AutoRetargetRespondWithoutPushHint));
+                OnPropertyChanged(nameof(AutoRetargetAutonomySummary));
+            }
+        }
+    }
+
+    public bool AutoRetargetCanAutoPush => _autoRetargetEnabled && _autoRetargetAutoCommit;
+
+    public string? AutoRetargetTriageDisabledWarning =>
+        _autoRetargetEnabled && !_triageEnabled
+            ? "AI Triage is currently disabled. Enable AI Triage in Local AI Triage so incoming PR comments are classified before automatic re-targeting can run."
+            : null;
+
+    public string? AutoRetargetRespondWithoutPushHint =>
+        _autoRetargetEnabled && _autoRetargetAutoRespondToPrComment && !_autoRetargetAutoPush
+            ? "Automatic push is off: PR replies will note that the fix is ready locally and pending push."
+            : null;
+
+    public string AutoRetargetPermissionModeHint => _autoRetargetPermissionMode switch
+    {
+        AutoRetargetPermissionMode.AcceptEdits => "Passes --permission-mode acceptEdits: file edits are accepted automatically while shell commands still ask for confirmation.",
+        AutoRetargetPermissionMode.Auto => "Passes --permission-mode auto: Claude Code auto-accepts safe actions according to its built-in auto mode.",
+        AutoRetargetPermissionMode.BypassPermissions => "Caution: passes --permission-mode bypassPermissions, skipping all tool confirmation prompts in the launched terminal.",
+        _ => "Default interactive mode: Claude Code asks for confirmation before file edits and shell commands."
+    };
+
+    public string AutoRetargetAutonomySummary
+    {
+        get
+        {
+            if (!_autoRetargetEnabled)
+            {
+                return "Disabled: PR comments will not auto-launch Claude Code sessions.";
+            }
+
+            var autoActions = new List<string>();
+            var manualActions = new List<string>();
+
+            if (_autoRetargetAutoCommit) autoActions.Add("commit"); else manualActions.Add("commit");
+            if (_autoRetargetAutoPush) autoActions.Add("push to the PR branch"); else manualActions.Add("push");
+            if (_autoRetargetAutoRespondToPrComment) autoActions.Add("reply to the PR thread (reply-only)"); else manualActions.Add("reply");
+
+            if (autoActions.Count == 0)
+            {
+                return "Safe mode: Claude edits the local working tree only and waits for you to commit, push, and reply.";
+            }
+
+            if (manualActions.Count == 0)
+            {
+                return "High autonomy: Claude will automatically commit, push to the PR branch, and reply to the PR thread (without resolving it).";
+            }
+
+            return $"Claude will automatically {string.Join(", ", autoActions)}, and wait for you to {string.Join(" and ", manualActions)}.";
+        }
+    }
+
+    public string? AutoRetargetEligiblePrioritiesError
+    {
+        get => _autoRetargetEligiblePrioritiesError;
+        private set => SetProperty(ref _autoRetargetEligiblePrioritiesError, value);
+    }
+
+    public string? AutoRetargetSourcesError
+    {
+        get => _autoRetargetSourcesError;
+        private set => SetProperty(ref _autoRetargetSourcesError, value);
+    }
+
+    public string? AutoRetargetDefaultModelError
+    {
+        get => _autoRetargetDefaultModelError;
+        private set => SetProperty(ref _autoRetargetDefaultModelError, value);
+    }
+
+    public string? AutoRetargetModelSelectionModeError
+    {
+        get => _autoRetargetModelSelectionModeError;
+        private set => SetProperty(ref _autoRetargetModelSelectionModeError, value);
+    }
+
+    public string? AutoRetargetPermissionModeError
+    {
+        get => _autoRetargetPermissionModeError;
+        private set => SetProperty(ref _autoRetargetPermissionModeError, value);
+    }
+
+    public string? AutoRetargetAutoPushError
+    {
+        get => _autoRetargetAutoPushError;
+        private set => SetProperty(ref _autoRetargetAutoPushError, value);
+    }
+
     public RepositoryMappingEditorViewModel AddRepositoryMapping(
         string name = "",
         string localPath = "",
@@ -926,6 +1213,27 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
             CodexCliCommand = string.IsNullOrWhiteSpace(current.CodexCliCommand)
                 ? AppConfig.DefaultCodexCliCommand
                 : current.CodexCliCommand;
+
+            var autoRetarget = current.AutoRetarget ?? new AutoRetargetSettings();
+            var eligiblePriorities = autoRetarget.EligiblePriorities ?? [];
+            AutoRetargetEnabled = autoRetarget.Enabled;
+            AutoRetargetIncludeP0 = eligiblePriorities.Contains(NotificationPriority.P0);
+            AutoRetargetIncludeP1 = eligiblePriorities.Contains(NotificationPriority.P1);
+            AutoRetargetIncludeP2 = eligiblePriorities.Contains(NotificationPriority.P2);
+            AutoRetargetIncludeP3 = eligiblePriorities.Contains(NotificationPriority.P3);
+            AutoRetargetRequireAiTriageCategory = autoRetarget.RequireAiTriageCategory;
+            AutoRetargetIncludeOwnedPrComments = autoRetarget.IncludeOwnedPrComments;
+            AutoRetargetIncludePrMentions = autoRetarget.IncludePrMentions;
+            AutoRetargetDefaultModel = autoRetarget.DefaultModel ?? string.Empty;
+            AutoRetargetModelSelectionMode = Enum.IsDefined(autoRetarget.ModelSelectionMode)
+                ? autoRetarget.ModelSelectionMode
+                : AutoRetargetModelSelectionMode.AiSuggestedWithDefaultFallback;
+            AutoRetargetPermissionMode = Enum.IsDefined(autoRetarget.PermissionMode)
+                ? autoRetarget.PermissionMode
+                : AutoRetargetPermissionMode.Interactive;
+            AutoRetargetAutoCommit = autoRetarget.AutoCommit;
+            AutoRetargetAutoPush = autoRetarget.AutoPush;
+            AutoRetargetAutoRespondToPrComment = autoRetarget.AutoRespondToPrComment;
 
             RepositoryMappings.Clear();
             foreach (var mapping in current.RepositoryMappings ?? [])
@@ -1220,6 +1528,7 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
             DefaultRetargetAgent = DefaultRetargetAgent,
             ClaudeCliCommand = ClaudeCliCommand,
             CodexCliCommand = CodexCliCommand,
+            AutoRetarget = BuildAutoRetargetSettings(),
             RepositoryMappings = RepositoryMappings.Select(m => m.ToModel()).ToArray()
         };
 
@@ -1299,6 +1608,24 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
                 case nameof(AppConfig.CodexCliCommand):
                     CodexCliCommandError = error.Message;
                     break;
+                case $"{nameof(AppConfig.AutoRetarget)}.{nameof(AutoRetargetSettings.EligiblePriorities)}":
+                    AutoRetargetEligiblePrioritiesError = error.Message;
+                    break;
+                case $"{nameof(AppConfig.AutoRetarget)}.{nameof(AutoRetargetSettings.IncludeOwnedPrComments)}":
+                    AutoRetargetSourcesError = error.Message;
+                    break;
+                case $"{nameof(AppConfig.AutoRetarget)}.{nameof(AutoRetargetSettings.DefaultModel)}":
+                    AutoRetargetDefaultModelError = error.Message;
+                    break;
+                case $"{nameof(AppConfig.AutoRetarget)}.{nameof(AutoRetargetSettings.ModelSelectionMode)}":
+                    AutoRetargetModelSelectionModeError = error.Message;
+                    break;
+                case $"{nameof(AppConfig.AutoRetarget)}.{nameof(AutoRetargetSettings.PermissionMode)}":
+                    AutoRetargetPermissionModeError = error.Message;
+                    break;
+                case $"{nameof(AppConfig.AutoRetarget)}.{nameof(AutoRetargetSettings.AutoPush)}":
+                    AutoRetargetAutoPushError = error.Message;
+                    break;
                 default:
                     if (!TryApplyRepositoryMappingError(error))
                     {
@@ -1338,6 +1665,12 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
         DefaultRetargetAgentError = null;
         ClaudeCliCommandError = null;
         CodexCliCommandError = null;
+        AutoRetargetEligiblePrioritiesError = null;
+        AutoRetargetSourcesError = null;
+        AutoRetargetDefaultModelError = null;
+        AutoRetargetModelSelectionModeError = null;
+        AutoRetargetPermissionModeError = null;
+        AutoRetargetAutoPushError = null;
         foreach (var mapping in RepositoryMappings)
         {
             mapping.NameError = null;
@@ -1370,6 +1703,12 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
             !string.IsNullOrEmpty(DefaultRetargetAgentError) ||
             !string.IsNullOrEmpty(ClaudeCliCommandError) ||
             !string.IsNullOrEmpty(CodexCliCommandError) ||
+            !string.IsNullOrEmpty(AutoRetargetEligiblePrioritiesError) ||
+            !string.IsNullOrEmpty(AutoRetargetSourcesError) ||
+            !string.IsNullOrEmpty(AutoRetargetDefaultModelError) ||
+            !string.IsNullOrEmpty(AutoRetargetModelSelectionModeError) ||
+            !string.IsNullOrEmpty(AutoRetargetPermissionModeError) ||
+            !string.IsNullOrEmpty(AutoRetargetAutoPushError) ||
             RepositoryMappings.Any(m => m.HasErrors) ||
             !string.IsNullOrEmpty(GeneralError);
 
@@ -1404,7 +1743,13 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
             ClaudeTerminalPreferenceError,
             DefaultRetargetAgentError,
             ClaudeCliCommandError,
-            CodexCliCommandError);
+            CodexCliCommandError,
+            AutoRetargetEligiblePrioritiesError,
+            AutoRetargetSourcesError,
+            AutoRetargetDefaultModelError,
+            AutoRetargetModelSelectionModeError,
+            AutoRetargetPermissionModeError,
+            AutoRetargetAutoPushError);
         foreach (var mapping in RepositoryMappings)
         {
             repoErrorCount += CountNonEmpty(mapping.NameError, mapping.LocalPathError);
@@ -1464,6 +1809,20 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
         _baselineDefaultRetargetAgent = _defaultRetargetAgent;
         _baselineClaudeCliCommand = _claudeCliCommand;
         _baselineCodexCliCommand = _codexCliCommand;
+        _baselineAutoRetargetEnabled = _autoRetargetEnabled;
+        _baselineAutoRetargetIncludeP0 = _autoRetargetIncludeP0;
+        _baselineAutoRetargetIncludeP1 = _autoRetargetIncludeP1;
+        _baselineAutoRetargetIncludeP2 = _autoRetargetIncludeP2;
+        _baselineAutoRetargetIncludeP3 = _autoRetargetIncludeP3;
+        _baselineAutoRetargetRequireAiTriageCategory = _autoRetargetRequireAiTriageCategory;
+        _baselineAutoRetargetIncludeOwnedPrComments = _autoRetargetIncludeOwnedPrComments;
+        _baselineAutoRetargetIncludePrMentions = _autoRetargetIncludePrMentions;
+        _baselineAutoRetargetDefaultModel = _autoRetargetDefaultModel;
+        _baselineAutoRetargetModelSelectionMode = _autoRetargetModelSelectionMode;
+        _baselineAutoRetargetPermissionMode = _autoRetargetPermissionMode;
+        _baselineAutoRetargetAutoCommit = _autoRetargetAutoCommit;
+        _baselineAutoRetargetAutoPush = _autoRetargetAutoPush;
+        _baselineAutoRetargetAutoRespondToPrComment = _autoRetargetAutoRespondToPrComment;
         _baselineRepositoryMappings = RepositoryMappings.Select(m => m.ToModel()).ToArray();
     }
 
@@ -1501,7 +1860,45 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
             _defaultRetargetAgent != _baselineDefaultRetargetAgent ||
             !string.Equals(_claudeCliCommand, _baselineClaudeCliCommand, StringComparison.Ordinal) ||
             !string.Equals(_codexCliCommand, _baselineCodexCliCommand, StringComparison.Ordinal) ||
+            _autoRetargetEnabled != _baselineAutoRetargetEnabled ||
+            _autoRetargetIncludeP0 != _baselineAutoRetargetIncludeP0 ||
+            _autoRetargetIncludeP1 != _baselineAutoRetargetIncludeP1 ||
+            _autoRetargetIncludeP2 != _baselineAutoRetargetIncludeP2 ||
+            _autoRetargetIncludeP3 != _baselineAutoRetargetIncludeP3 ||
+            _autoRetargetRequireAiTriageCategory != _baselineAutoRetargetRequireAiTriageCategory ||
+            _autoRetargetIncludeOwnedPrComments != _baselineAutoRetargetIncludeOwnedPrComments ||
+            _autoRetargetIncludePrMentions != _baselineAutoRetargetIncludePrMentions ||
+            !string.Equals(_autoRetargetDefaultModel, _baselineAutoRetargetDefaultModel, StringComparison.Ordinal) ||
+            _autoRetargetModelSelectionMode != _baselineAutoRetargetModelSelectionMode ||
+            _autoRetargetPermissionMode != _baselineAutoRetargetPermissionMode ||
+            _autoRetargetAutoCommit != _baselineAutoRetargetAutoCommit ||
+            _autoRetargetAutoPush != _baselineAutoRetargetAutoPush ||
+            _autoRetargetAutoRespondToPrComment != _baselineAutoRetargetAutoRespondToPrComment ||
             !currentMappings.SequenceEqual(_baselineRepositoryMappings);
+    }
+
+    private AutoRetargetSettings BuildAutoRetargetSettings()
+    {
+        var priorities = new List<NotificationPriority>(4);
+        if (_autoRetargetIncludeP0) priorities.Add(NotificationPriority.P0);
+        if (_autoRetargetIncludeP1) priorities.Add(NotificationPriority.P1);
+        if (_autoRetargetIncludeP2) priorities.Add(NotificationPriority.P2);
+        if (_autoRetargetIncludeP3) priorities.Add(NotificationPriority.P3);
+
+        return new AutoRetargetSettings
+        {
+            Enabled = _autoRetargetEnabled,
+            EligiblePriorities = priorities.ToArray(),
+            RequireAiTriageCategory = _autoRetargetRequireAiTriageCategory,
+            IncludeOwnedPrComments = _autoRetargetIncludeOwnedPrComments,
+            IncludePrMentions = _autoRetargetIncludePrMentions,
+            DefaultModel = _autoRetargetDefaultModel,
+            ModelSelectionMode = _autoRetargetModelSelectionMode,
+            AutoCommit = _autoRetargetAutoCommit,
+            AutoPush = _autoRetargetAutoPush,
+            AutoRespondToPrComment = _autoRetargetAutoRespondToPrComment,
+            PermissionMode = _autoRetargetPermissionMode
+        };
     }
 
     private void ApplyProviderDefaultsIfUnmodified(TriageProvider previousProvider, TriageProvider nextProvider)

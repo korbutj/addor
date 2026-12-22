@@ -133,7 +133,10 @@ public sealed partial class PullRequestMentionExtractor : IPullRequestMentionExt
                     Snippet = FormatCommentSnippet(comment.Content, maxSnippetLength),
                     FullMessage = string.IsNullOrWhiteSpace(fullMessage) ? null : fullMessage,
                     CommentTimestamp = ResolveCommentTimestamp(comment),
-                    DeepLinkUrl = threadDeepLink
+                    DeepLinkUrl = threadDeepLink,
+                    SourceBranch = string.IsNullOrWhiteSpace(pullRequest.SourceBranch)
+                        ? null
+                        : pullRequest.SourceBranch.Trim()
                 });
             }
         }

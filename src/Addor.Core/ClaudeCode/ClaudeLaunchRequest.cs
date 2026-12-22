@@ -11,4 +11,5 @@ public sealed record ClaudeLaunchRequest(
     ClaudeTerminalPreference TerminalPreference = ClaudeTerminalPreference.Auto,
     string? ClaudeCliCommand = null,
     RetargetAgent Agent = RetargetAgent.Claude,
-    string? Model = null);
+    string? Model = null,
+    string? PermissionMode = null);

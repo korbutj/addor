@@ -236,7 +236,8 @@ public static class AddorCoreServiceCollectionExtensions
                 sp.GetRequiredService<ILogger<OpenAiCompatibleClaudeRetargetSuggestionService>>(),
                 sp.GetRequiredService<IProcessRunner>());
         });
-        services.AddSingleton<IClaudeAutoLaunchEligibilityPolicy>(_ => new ClaudeAutoLaunchEligibilityPolicy());
+        services.AddSingleton<IClaudeAutoLaunchEligibilityPolicy>(sp =>
+            new ClaudeAutoLaunchEligibilityPolicy(sp.GetRequiredService<IConfigService>()));
         services.AddSingleton<IClaudeAutoLaunchService>(sp => new ClaudeAutoLaunchService(
             sp.GetRequiredService<IConfigService>(),
             sp.GetRequiredService<IClaudeRetargetSuggestionService>(),
