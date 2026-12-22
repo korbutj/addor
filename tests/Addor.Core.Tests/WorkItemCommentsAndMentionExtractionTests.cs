@@ -501,6 +501,12 @@ public sealed class WorkItemCommentsAndMentionExtractionTests
                 """));
             }
 
+            var testUserDisplayName = Environment.GetEnvironmentVariable("TEST_USER_DISPLAY_NAME");
+            if (string.IsNullOrWhiteSpace(testUserDisplayName))
+            {
+                testUserDisplayName = "Alex Example";
+            }
+
             return Task.FromResult(CreateJsonResponse("""
             {
               "totalCount": 3,
@@ -512,7 +518,7 @@ public sealed class WorkItemCommentsAndMentionExtractionTests
                   "text": "<div><a data-vss-mention=\"version:2.0,a1b2c3d4-e5f6-4789-abcd-ef0123456789\">@Jaroslaw</a> self note</div>",
                   "createdBy": {
                     "id": "a1b2c3d4-e5f6-4789-abcd-ef0123456789",
-                    "displayName": "Jaroslaw Korbut",
+                    "displayName": "__TEST_USER_DISPLAY_NAME__",
                     "uniqueName": "jaroslaw@contoso.com"
                   },
                   "createdDate": "2026-12-07T09:30:00Z",
@@ -527,7 +533,7 @@ public sealed class WorkItemCommentsAndMentionExtractionTests
                 }
               ]
             }
-            """));
+            """.Replace("__TEST_USER_DISPLAY_NAME__", testUserDisplayName, StringComparison.Ordinal)));
         });
 
         using var httpClient = new HttpClient(handler);
